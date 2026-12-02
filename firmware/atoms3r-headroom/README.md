@@ -138,12 +138,24 @@ permission, success, and failed expressions.
 
 ## Enter the setup portal
 
+For both the faced AtomS3R and screenless M12, use
+[PC provisioning over USB](#pc-provisioning-over-usb-no-portal-typing) for initial
+setup or recovery. Neither device needs a keyboard, on-device text entry or
+transcription of a password from its small display. Once configured, normal
+use only needs power: saved Wi-Fi and server settings are reused, and device
+health-proof checks happen automatically on the PC.
+
+The Wi-Fi portal below is an alternative browser-based setup method. All text
+entry is on the phone or PC, not on the Atom. If the M12 is already connected
+over USB to retrieve its setup password, provision it directly over that same
+cable instead; there is no need to join its setup Wi-Fi.
+
 The on-device setup portal can be entered in two ways:
 
 1. **Automatic.** When no Wi-Fi credentials are saved, or all configured Wi-Fi
    slots fail to connect at boot, the firmware falls back to the setup AP
-   automatically. This is the normal flow for a brand-new device.
-2. **Forced (hold screen button at boot).** With a working configuration
+   automatically. USB provisioning also works while this portal is active.
+2. **Forced on the faced AtomS3R (hold screen button at boot).** With a working configuration
    already saved, press and hold the AtomS3R screen button **before** powering
    it on (e.g. hold the button while plugging in USB-C), keep holding for
    about **2 seconds** until the face turns to the *Permission* expression,
@@ -151,8 +163,10 @@ The on-device setup portal can be entered in two ways:
    setup AP. Use this to change Wi-Fi or server URLs without reflashing.
 
 When the setup portal is up, the Atom starts a Wi-Fi access point such as
-`RMH-SETUP-1A2B` and shows the SSID plus `192.168.4.1` on the display.
-Connect to that AP from a phone or PC and open:
+`RMH-SETUP-1A2B`. The AP requires a random password generated for each setup
+session. Its SSID, password and `192.168.4.1` appear on the faced device's
+display and USB serial console; the screenless M12 uses USB serial. Connect
+using that password from a phone or PC and open:
 
 ```text
 http://192.168.4.1/
@@ -162,6 +176,12 @@ The setup page saves Wi-Fi, face app URLs, auth token, device id, display
 priority agent id, input target agent id, ASR language, continuous VAD mode and
 tuning, speaker master volume, face rotation, placement pose, and upper-side
 orientation to ESP32 NVS/Preferences.
+
+Stored passwords, auth tokens and server URLs are never returned in the page.
+Leave their replacement fields blank to keep the saved values, or select the
+corresponding Clear checkbox to remove a value. Entering a replacement and
+selecting Clear for the same field is rejected. The setup password itself is
+available only on the physical display / USB console, not over HTTP.
 
 ## Multiple Wi-Fi networks (up to 3)
 
@@ -231,7 +251,7 @@ corruption hazard is not reintroduced.)
 
 ## PC provisioning over USB (no portal typing)
 
-With the AtomS3R plugged into the PC by USB-C, push Wi-Fi (×3), auth token,
+With either the AtomS3R or M12 plugged into the PC by a USB-C data cable, push Wi-Fi (×3), auth token,
 and server URLs in one command instead of typing them into the portal:
 
 ```bash
@@ -364,6 +384,58 @@ value is not returned.
 If `MH_FACE_AUTH_TOKEN` is enabled on the PC, set the same token in the setup
 page. The firmware appends it as `auth_token` on the WebSocket URL for the
 same-LAN first implementation.
+
+Authenticated PC-to-device HTTP now requires a fresh version 1 health proof.
+The PC sends a random nonce without an auth header; the device signs that nonce,
+its device ID and its actual IPv4 address using the provisioned token. The PC
+verifies the signature before sending credentials to that same numeric address.
+Update both the PC code and device firmware before using authenticated audio,
+volume or snapshot requests. Older firmware without the proof is rejected with
+an update instruction. DNS/mDNS names continue to resolve on later operations;
+pinning applies to each proof/request pair. NAT/proxy addresses that differ from
+the device's Wi-Fi IPv4 fail verification, and authenticated HTTPS requires a
+certificate valid for the pinned numeric IP. Plain HTTP still assumes a trusted
+network path; the proof does not provide transport encryption.
+
+### M12 diagnostic controls
+
+`GET /camera` reports camera status. Changes use authenticated, form-encoded
+`POST /camera/tune` and `POST /audiotest`; the old GET controls return 405 without
+changing hardware. Both controls require a provisioned non-empty auth token,
+including when snapshots otherwise operate without one. Provision that token
+from the PC over USB. The device needs no keyboard or per-operation input.
+
+The test tone accepts `vol=0..200`, `freq=100..4000` Hz and `ms=1..1000`.
+Defaults are 200, 880 Hz and 400 ms. Invalid values return 400, and another
+tone within one second returns 429. Camera tuning uses the existing sensor
+parameters such as `sharpness`, `contrast`, `hmirror` and `vflip`.
+
+From the repository root, use the same environment as the vision worker.
+If the camera URL is set to `auto` or unset, set `VISION_CAMERA_URL` for this
+example to the URL printed by `python3 scripts/resolve-atoms3r-device.py --device-id <device-id> --path /`.
+This PC-side example verifies the device's health proof before sending the
+existing token in a header; no token is pasted into a URL:
+
+```bash
+node --input-type=module <<'JS'
+import { authenticatedDeviceFetch } from './scripts/atoms3r_health_proof.mjs';
+const endpoint = process.env.VISION_CAMERA_URL;
+const token = process.env.VISION_CAMERA_AUTH_TOKEN || process.env.MH_FACE_AUTH_TOKEN;
+const deviceId = process.env.VISION_CAMERA_RESOLVE_DEVICE_ID
+  || process.env.MH_M12_DEVICE_ID || 'atom-headroom-m12';
+if (!endpoint || !token) throw new Error('Load the existing camera URL and token on the PC first');
+const response = await authenticatedDeviceFetch(new URL('/camera/tune', endpoint), {
+  method: 'POST', body: new URLSearchParams({ hmirror: '1' }),
+  signal: AbortSignal.timeout(3000),
+}, { token, deviceId });
+if (!response.ok) throw new Error(`Diagnostic failed: HTTP ${response.status}`);
+console.log(await response.json());
+JS
+```
+
+For a brief test tone, use `/audiotest` with
+`new URLSearchParams({ vol: '80', freq: '880', ms: '200' })` in the same example.
+The updated firmware is required for these diagnostic controls.
 
 The default display priority agent is `__operator__`. TTS/status payloads from
 other agents are still accepted, but recent operator payloads get a short
@@ -504,18 +576,36 @@ Atom ボタンを押すと、neutral / thinking / speaking / listening / permiss
 
 ## セットアップポータルの起動方法
 
+顔付き AtomS3R・画面のない M12 とも、初期設定や復旧には
+[PC からの USB 設定](#pc-からの-usb-プロビジョニング-ポータルでタイプ入力しない)を基本にします。
+端末にキーボードをつないだり、端末上で文字を入力したり、小さな画面のパスワードを
+書き写したりする必要はありません。設定後は電源を入れると保存済みの Wi-Fi・サーバ設定を
+再利用します。端末の正当性を確認する処理も PC 側で自動実行され、毎回の入力は不要です。
+
+以下の Wi-Fi ポータルは、スマホや PC のブラウザから設定したい場合の補助手段です。
+入力はすべてスマホ・PC 側で行います。M12 の設定用パスワードを調べるために USB 接続するなら、
+同じケーブルから直接設定できるので、設定用 Wi-Fi への接続は不要です。
+
 オンデバイスのセットアップポータルは次の 2 通りで起動できます。
 
-1. **自動起動。** Wi-Fi 認証情報が未保存の場合、または起動時に設定済みの全 Wi-Fi スロットへの接続に失敗した場合、ファームウェアは自動的にセットアップ用 AP にフォールバックします。新品デバイスの通常フローはこれです。
-2. **強制起動 (起動時にスクリーンボタン長押し)。** すでに有効な設定が保存されている状態で設定を変えたいときは、AtomS3R の電源を入れる **前** にスクリーンボタンを押し、押したまま電源を投入します (USB-C を挿しながらボタンを押し続けるイメージ)。顔が *Permission* 表情に変わるまで **約 2 秒** 押し続けてから離します。ファームウェアは Wi-Fi 接続試行をスキップして直接セットアップ AP を起動します。Wi-Fi やサーバ URL を再書き込みなしで変更したいときに使います。
+1. **自動起動。** Wi-Fi 認証情報が未保存の場合、または起動時に設定済みの全 Wi-Fi スロットへの接続に失敗した場合、ファームウェアは自動的にセットアップ用 AP にフォールバックします。この状態でも USB から設定できます。
+2. **顔付き AtomS3R での強制起動 (起動時にスクリーンボタン長押し)。** すでに有効な設定が保存されている状態で設定を変えたいときは、AtomS3R の電源を入れる **前** にスクリーンボタンを押し、押したまま電源を投入します (USB-C を挿しながらボタンを押し続けるイメージ)。顔が *Permission* 表情に変わるまで **約 2 秒** 押し続けてから離します。ファームウェアは Wi-Fi 接続試行をスキップして直接セットアップ AP を起動します。Wi-Fi やサーバ URL を再書き込みなしで変更したいときに使います。
 
-セットアップポータル起動中、Atom は `RMH-SETUP-1A2B` のような Wi-Fi アクセスポイントを立て、ディスプレイに SSID と `192.168.4.1` を表示します。スマホや PC からその AP に接続して以下を開きます。
+セットアップポータル起動中、Atom は `RMH-SETUP-1A2B` のような Wi-Fi アクセスポイントを立てます。
+接続には起動ごとに生成されるランダムなパスワードが必要です。顔付き端末の画面と USB シリアルに
+SSID・パスワード・`192.168.4.1` を表示します。画面のない M12 では USB シリアルで確認します。
+そのパスワードを使ってスマホや PC から AP に接続し、以下を開きます。
 
 ```text
 http://192.168.4.1/
 ```
 
 セットアップページでは Wi-Fi、face app の URL、認証トークン、デバイス ID、表示優先エージェント ID、入力ターゲットエージェント ID、ASR 言語、連続 VAD と調整値、speaker master volume、顔の回転、設置姿勢、上方向の向きを ESP32 の NVS/Preferences に保存します。
+
+保存済みのパスワード・認証トークン・サーバー URL はページに返しません。変更欄を空のままにすると
+現在値を保持し、対応する Clear チェックボックスを選ぶと明示的に削除します。同じ欄で置換値の入力と
+Clear を同時に指定した保存は拒否します。設定用 AP のパスワード自体も HTTP では返さず、実機の画面か
+USB シリアルでのみ確認できます。
 
 ## 複数の Wi-Fi ネットワーク (最大 3 つ)
 
@@ -553,7 +643,7 @@ PTT解放後のcooldownは別設定で、変更しません。
 
 ## PC からの USB プロビジョニング (ポータルでタイプ入力しない)
 
-AtomS3R を USB-C で PC に接続した状態で、Wi-Fi (×3)・認証トークン・サーバ URL をポータルに手入力する代わりに一発で送り込めます。
+AtomS3R または M12 をデータ通信対応の USB-C ケーブルで PC に接続すると、Wi-Fi (×3)・認証トークン・サーバ URL をポータルに手入力する代わりに一発で送り込めます。
 
 ```bash
 node scripts/atoms3r-provision.mjs \
@@ -648,7 +738,23 @@ http://<atom-ip>/health
 
 設定された face HTTP/WS URL、ASR 言語、認証の有無、Atom 発の WebSocket が接続済みか、`continuous_vad_enabled`、`vad_encoding`、`playback_codecs`を返します。認証トークン自体の値は返しません。
 
-PC 側で `MH_FACE_AUTH_TOKEN` を有効にしている場合は、セットアップページにも同じトークンを設定してください。ファームウェアは同一 LAN を想定した初期実装として、これを WebSocket URL の `auth_token` クエリとして付与します。
+PC 側で `MH_FACE_AUTH_TOKEN` を有効にしている場合は、USB 設定またはセットアップページから同じトークンを端末に保存してください。ファームウェアは同一 LAN を想定した初期実装として、これを WebSocket URL の `auth_token` クエリとして付与します。
+
+M12 のカメラ調整とテスト音は、保存済みトークンで認証する `POST /camera/tune` と
+`POST /audiotest` を使います。従来の GET 操作は 405 となり、機器の状態を変えません。
+診断操作には空でないトークンの保存が必要で、設定は PC から USB で行えます。
+毎回の端末操作や文字入力は不要です。テスト音は音量 0〜200、周波数 100〜4000 Hz、
+長さ 1〜1000 ms に制限し、1 秒以内の連続実行は拒否します。PC からの操作例は
+[M12 diagnostic controls](#m12-diagnostic-controls) を参照してください。
+
+認証付きの PC→端末 HTTP 通信では、version 1 の新しいヘルス証明を要求します。PC は認証情報を
+付けずにランダムな nonce を送り、端末はその値・デバイス ID・自身の IPv4 アドレスを保存済み
+トークンで署名します。PC は署名を確認してから、確認した同じ数値 IP へ認証情報を送ります。
+認証付きの音声・音量・snapshot 通信を使う前に、PC 側と端末の両方を更新してください。
+証明に対応しない旧ファームウェアは更新案内とともに拒否します。DNS/mDNS 名は次の操作で
+再解決でき、数値 IP の固定は証明と送信の組ごとに適用します。端末自身の Wi-Fi IPv4 と異なる
+NAT・プロキシのアドレスは検証に失敗し、認証付き HTTPS には固定した数値 IP に対応する証明書が
+必要です。通常の HTTP では経路の信頼は引き続き必要で、この証明は通信の暗号化を行いません。
 
 デフォルトの表示優先エージェントは `__operator__` です。他エージェントからの TTS/状態ペイロードも受理しますが、最近のオペレータペイロードに短い優先窓を設けているため、ヘルパーの発話で物理オペレータの顔が即座に上書きされることはありません。将来の Atom 入力ペイロードはデフォルトで `__operator__` を対象とし、明示的に設定されていない限りヘルパーペインを直接ターゲットしてはいけません。
 

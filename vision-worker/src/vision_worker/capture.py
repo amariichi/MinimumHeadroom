@@ -11,7 +11,8 @@ import glob
 import os
 from typing import Callable, Protocol
 
-from .device_discovery import is_auto, resolve_device_url
+from .device_discovery import DEFAULT_M12_DEVICE_ID, is_auto, resolve_device_url
+from .health_proof import authenticated_device_url
 
 
 class CaptureSource(Protocol):
@@ -29,7 +30,9 @@ class NetworkCaptureSource:
         resolver: Callable[[], str | None] | None = None,
         rediscover_after_failures: int = 5,
         auth_token: str | None = None,
+        device_id: str = DEFAULT_M12_DEVICE_ID,
     ) -> None:
+        self.device_id = device_id
         self.url = url
         self.timeout = timeout
         self.resolver = resolver
@@ -47,12 +50,19 @@ class NetworkCaptureSource:
     def _headers(self) -> dict[str, str]:
         return {"X-Headroom-Auth": self.auth_token} if self.auth_token else {}
 
-    def capture(self) -> bytes | None:
+    def _get(self, url: str):
         import httpx
 
+        # This covers explicit URLs, stale/forged registry records and every retry.
+        if self.auth_token:
+            url = authenticated_device_url(url, self.auth_token, self.device_id, min(self.timeout, 3.0))
+        resp = httpx.get(url, timeout=self.timeout, headers=self._headers(), follow_redirects=False, trust_env=False)
+        resp.raise_for_status()
+        return resp
+
+    def capture(self) -> bytes | None:
         try:
-            resp = httpx.get(self.url, timeout=self.timeout, headers=self._headers())
-            resp.raise_for_status()
+            resp = self._get(self.url)
         except Exception:
             self._consecutive_failures += 1
             if self.resolver is not None and self._consecutive_failures >= self.rediscover_after_failures:
@@ -60,8 +70,7 @@ class NetworkCaptureSource:
                 self._consecutive_failures = 0
                 if new_url and new_url != self.url:
                     self.url = new_url
-                    resp = httpx.get(self.url, timeout=self.timeout, headers=self._headers())
-                    resp.raise_for_status()
+                    resp = self._get(self.url)
                     return self._rotate(resp.content)
             raise
         self._consecutive_failures = 0
@@ -107,9 +116,9 @@ class DirectoryCaptureSource:
 def build_capture_source(settings) -> CaptureSource | None:
     resolver = None
     device_id = getattr(settings, "camera_resolve_device_id", None)
-    if device_id:
-        resolver = lambda: resolve_device_url(device_id, "/snapshot", refresh=True)
     auth_token = getattr(settings, "camera_auth_token", None)
+    if device_id:
+        resolver = lambda: resolve_device_url(device_id, "/snapshot", refresh=True, auth_token=auth_token)
 
     if settings.camera_url and not is_auto(settings.camera_url):
         return NetworkCaptureSource(
@@ -118,6 +127,7 @@ def build_capture_source(settings) -> CaptureSource | None:
             resolver=resolver,
             rediscover_after_failures=getattr(settings, "camera_rediscover_after_failures", 5),
             auth_token=auth_token,
+            device_id=device_id or DEFAULT_M12_DEVICE_ID,
         )
     if resolver is not None and (settings.camera_url is None or is_auto(settings.camera_url)):
         return NetworkCaptureSource(
@@ -126,6 +136,7 @@ def build_capture_source(settings) -> CaptureSource | None:
             resolver=resolver,
             rediscover_after_failures=getattr(settings, "camera_rediscover_after_failures", 5),
             auth_token=auth_token,
+            device_id=device_id or DEFAULT_M12_DEVICE_ID,
         )
     if settings.frame_dir:
         return DirectoryCaptureSource(settings.frame_dir)

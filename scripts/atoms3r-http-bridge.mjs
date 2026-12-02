@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import { createAtomDiscoveryRecovery } from './atoms3r_discovery_recovery.mjs';
+import { authenticatedDeviceFetch, probeDeviceHealth } from './atoms3r_health_proof.mjs';
 import {
   ATOM_BRIDGE_SUBPROTOCOL,
   buildAtomAudioPostHeaders,
@@ -59,7 +60,7 @@ let atomBaseUrl = configuredAtomBaseUrl;
 let atomPayloadUrl = '';
 let atomAudioUrl = '';
 let atomVolumeUrl = '';
-let atomHealthUrl = '';
+let lastAtomHealthError = '';
 refreshAtomUrls();
 const atomRecovery = createAtomDiscoveryRecovery({
   probe: () => checkAtomHealth({ quiet: true }),
@@ -252,6 +253,7 @@ async function forwardAudioRef(payload) {
 
   const response = await fetch(audioUrl, {
     headers,
+    redirect: 'error',
     signal: AbortSignal.timeout(8000)
   });
   if (!response.ok) {
@@ -443,12 +445,12 @@ async function postPayload(body, sourceType, byteLength) {
     headers['x-headroom-auth'] = atomAuthToken;
   }
 
-  const response = await fetch(atomPayloadUrl, {
+  const response = await authenticatedDeviceFetch(atomPayloadUrl, {
     method: 'POST',
     headers,
     body,
     signal: AbortSignal.timeout(8000)
-  });
+  }, { token: atomAuthToken, deviceId: expectedDeviceId });
   if (!response.ok) {
     const responseText = await response.text().catch(() => '');
     const error = new Error(`Atom POST failed type=${sourceType} status=${response.status} body=${responseText.slice(0, 120)}`);
@@ -464,12 +466,12 @@ async function postPayload(body, sourceType, byteLength) {
 async function postAudio(audio, payload) {
   const headers = buildAtomAudioPostHeaders(payload, atomAuthToken);
 
-  const response = await fetch(atomAudioUrl, {
+  const response = await authenticatedDeviceFetch(atomAudioUrl, {
     method: 'POST',
     headers,
     body: audio,
     signal: AbortSignal.timeout(8000)
-  });
+  }, { token: atomAuthToken, deviceId: expectedDeviceId });
   if (!response.ok) {
     const responseText = await response.text().catch(() => '');
     const error = new Error(`Atom audio POST failed status=${response.status} body=${responseText.slice(0, 120)}`);
@@ -488,12 +490,12 @@ async function postVolume(volume) {
   if (atomAuthToken) {
     headers['x-headroom-auth'] = atomAuthToken;
   }
-  const response = await fetch(atomVolumeUrl, {
+  const response = await authenticatedDeviceFetch(atomVolumeUrl, {
     method: 'POST',
     headers,
     body: JSON.stringify({ volume }),
     signal: AbortSignal.timeout(3000)
-  });
+  }, { token: atomAuthToken, deviceId: expectedDeviceId });
   const text = await response.text().catch(() => '');
   let result = null;
   try {
@@ -515,37 +517,17 @@ async function postVolume(volume) {
 }
 
 async function checkAtomHealth(options = {}) {
-  const quiet = options.quiet === true;
-  const headers = {};
-  if (atomAuthToken) {
-    headers['x-headroom-auth'] = atomAuthToken;
-  }
   try {
-    const response = await fetch(atomHealthUrl, {
-      headers,
-      signal: AbortSignal.timeout(3000)
+    const result = await probeDeviceHealth(atomBaseUrl, {
+      token: atomAuthToken, deviceId: expectedDeviceId, timeoutMs: 3000
     });
-    if (!response.ok) {
-      if (!quiet) {
-        console.error(`[atoms3r-bridge] Atom health status=${response.status}; continuing`);
-      }
-      return null;
-    }
-    const health = await response.json().catch(() => null);
-    if (!isAtomHealthPayload(health)) {
-      if (!quiet) {
-        console.error('[atoms3r-bridge] Atom health response did not identify atoms3r-headroom');
-      }
-      return null;
-    }
-    if (!quiet) {
-      console.log(`[atoms3r-bridge] Atom health ok (${health.ip ?? redactUrl(atomBaseUrl)})`);
-    }
-    return health;
+    lastAtomHealthError = '';
+    return result.health;
   } catch (error) {
-    if (!quiet) {
-      console.error(`[atoms3r-bridge] Atom health check failed: ${error.message}; continuing`);
+    if (options.quiet !== true || lastAtomHealthError !== error.message) {
+      console.error(`[atoms3r-bridge] Atom health failed: ${error.message}`);
     }
+    lastAtomHealthError = error.message;
     return null;
   }
 }
@@ -597,9 +579,10 @@ async function discoverAtom(reason) {
   async function worker() {
     while (!found && index < candidates.length) {
       const candidate = candidates[index++];
-      const health = await probeAtomHealth(candidate);
-      if (health) {
-        found = candidate;
+      const result = await probeAtomHealth(candidate);
+      if (result) {
+        const { health } = result;
+        found = result.baseUrl;
         const label = health.device_id ? `${health.device_id} ` : '';
         console.log(`[atoms3r-bridge] discovered Atom ${label}at ${redactUrl(candidate)}`);
         return;
@@ -615,42 +598,19 @@ async function discoverAtom(reason) {
   await Promise.all(workers);
 
   if (!found) {
-    console.error('[atoms3r-bridge] Atom discovery found no matching /health endpoint');
+    console.error('[atoms3r-bridge] Atom discovery found no verified /health endpoint; update AtomS3R firmware and check device ID/token');
   }
   return found;
 }
 
 async function probeAtomHealth(baseUrl) {
-  const headers = {};
-  if (atomAuthToken) {
-    headers['x-headroom-auth'] = atomAuthToken;
-  }
   try {
-    const response = await fetch(new URL('/health', baseUrl).toString(), {
-      headers,
-      signal: AbortSignal.timeout(discoveryTimeoutMs)
+    return await probeDeviceHealth(baseUrl, {
+      token: atomAuthToken, deviceId: expectedDeviceId, timeoutMs: discoveryTimeoutMs
     });
-    if (!response.ok) {
-      return null;
-    }
-    const payload = await response.json().catch(() => null);
-    return isAtomHealthPayload(payload) ? payload : null;
   } catch {
     return null;
   }
-}
-
-function isAtomHealthPayload(payload) {
-  if (!payload || typeof payload !== 'object') {
-    return false;
-  }
-  if (payload.ok !== true || payload.service !== 'atoms3r-headroom') {
-    return false;
-  }
-  if (expectedDeviceId && payload.device_id !== expectedDeviceId) {
-    return false;
-  }
-  return true;
 }
 
 function discoverCandidateUrls() {
@@ -725,7 +685,6 @@ function refreshAtomUrls() {
   atomPayloadUrl = new URL('/api/headroom/payload', atomBaseUrl).toString();
   atomAudioUrl = new URL('/api/headroom/audio', atomBaseUrl).toString();
   atomVolumeUrl = new URL('/api/headroom/volume', atomBaseUrl).toString();
-  atomHealthUrl = new URL('/health', atomBaseUrl).toString();
 }
 
 function setAtomBaseUrl(value, reason) {

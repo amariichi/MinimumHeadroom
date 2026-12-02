@@ -3,6 +3,8 @@
 #include <ArduinoJson.h>
 #include <WiFi.h>
 
+#include "headroom_health_proof.h"
+
 namespace {
 
 constexpr size_t kMinimumPayloadBytes = 32768;
@@ -132,10 +134,22 @@ void HeadroomIngressServer::setBeforeAudioPlaybackCallback(void (*callback)(void
 }
 
 void HeadroomIngressServer::handleHealth() {
+  // Public challenge: no secret is required or reflected in the request.
+  const String actualIp = WiFi.localIP().toString();
+  const bool proofRequested = server_.hasArg("proof_nonce") || server_.hasArg("proof_version");
+  const String nonce = server_.arg("proof_nonce");
+  String signature;
+  if (proofRequested) {
+    if (server_.arg("proof_version") != "1" || !headroomHealthProofFieldsValid(nonce, deviceId_)) {
+      sendJson(400, F("{\"ok\":false,\"error\":\"invalid_health_challenge\"}"));
+      return;
+    }
+    signature = headroomHealthProof(authToken_, nonce, deviceId_, actualIp);
+  }
   String body = F("{\"ok\":true,\"service\":\"atoms3r-headroom\",\"device_id\":\"");
   body += jsonEscape(deviceId_);
   body += F("\",\"ip\":\"");
-  body += WiFi.localIP().toString();
+  body += actualIp;
   body += F("\",\"ingress\":true,\"ws_connected\":");
   body += transport_ && transport_->connected() ? F("true") : F("false");
   body += F(",\"face_http_base\":\"");
@@ -160,7 +174,19 @@ void HeadroomIngressServer::handleHealth() {
   body += audio_ ? String(audio_->speakerVolume()) : F("null");
   body += F(",\"vad_encoding\":\"");
   body += jsonEscape(vadEncoding_);
-  body += F("\",\"playback_codecs\":[\"pcm16_wav\",\"ima_adpcm_wav\"]}");
+  body += F("\",\"playback_codecs\":[\"pcm16_wav\",\"ima_adpcm_wav\"]");
+  if (signature.length() == 64) {
+    body += F(",\"health_proof\":{\"version\":1,\"nonce\":\"");
+    body += nonce;
+    body += F("\",\"device_id\":\"");
+    body += jsonEscape(deviceId_);
+    body += F("\",\"ip\":\"");
+    body += actualIp;
+    body += F("\",\"hmac_sha256\":\"");
+    body += signature;
+    body += F("\"}");
+  }
+  body += '}';
   sendJson(200, body);
 }
 

@@ -262,7 +262,8 @@ void startSetupPortal() {
   expressionIndex = 4;
   applyCurrentExpression();
   if (setupMode) {
-    Serial.printf("setup portal ssid=%s ip=%s\n", setupPortal.ssid().c_str(), setupPortal.ip().toString().c_str());
+    Serial.printf("setup portal ssid=%s ip=%s password=%s\n", setupPortal.ssid().c_str(),
+                  setupPortal.ip().toString().c_str(), setupPortal.password().c_str());
   } else {
     Serial.println("setup portal failed to start");
   }
@@ -275,9 +276,11 @@ void drawSetupOverlay() {
   M5.Display.setTextDatum(top_left);
   M5.Display.setTextColor(TFT_WHITE, TFT_BLACK);
   M5.Display.setTextSize(1);
-  M5.Display.fillRect(7, 104, 114, 22, TFT_BLACK);
-  M5.Display.setCursor(9, 106);
+  M5.Display.fillRect(7, 94, 114, 32, TFT_BLACK);
+  M5.Display.setCursor(9, 96);
   M5.Display.print(setupPortal.ssid());
+  M5.Display.setCursor(9, 106);
+  M5.Display.print(setupPortal.password());
   M5.Display.setCursor(9, 116);
   M5.Display.print(setupPortal.ip());
 }
