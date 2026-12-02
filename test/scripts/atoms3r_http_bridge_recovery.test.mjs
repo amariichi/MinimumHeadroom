@@ -24,6 +24,12 @@ async function fixture({ discovery = true } = {}) {
     addEventListener(name, fn) { this.listeners[name] = fn; }
     send() {} close() { this.readyState = 3; }
   }
+  const transport = async (url, options = {}) => {
+    const u = new URL(url); calls.push({ host: u.hostname, path: u.pathname, method: options.method || 'GET' });
+    const available = online && u.hostname === (moved ? '192.0.2.42' : 'atom.invalid');
+    if (!available) throw Error('mock offline');
+    return { ok: true, status: 200, json: async () => HEALTH, text: async () => JSON.stringify({ ok: true, speaker_volume: 112 }) };
+  };
   const context = vm.createContext({
     ...protocol,
     createAtomDiscoveryRecovery: options => createAtomDiscoveryRecovery({ ...options, now: () => at }),
@@ -38,12 +44,15 @@ async function fixture({ discovery = true } = {}) {
     URL, Buffer, ArrayBuffer, AbortSignal: { timeout: ms => ({ timeoutMs: ms }) },
     setInterval(fn, ms) { timers.push({ fn, ms }); return timers.length; },
     clearInterval() {}, setTimeout(fn, ms) { timers.push({ fn, ms }); return timers.length; }, clearTimeout() {},
-    fetch: async (url, options = {}) => {
-      const u = new URL(url); calls.push({ host: u.hostname, path: u.pathname, method: options.method || 'GET' });
-      const available = online && u.hostname === (moved ? '192.0.2.42' : 'atom.invalid');
-      if (!available) throw Error('mock offline');
-      return { ok: true, status: 200, json: async () => HEALTH, text: async () => JSON.stringify({ ok: true, speaker_volume: 112 }) };
-    }
+    fetch: transport,
+    // This recovery fixture replaces every transport boundary. The real proof
+    // and authenticated sender are exercised in atoms3r_health_proof.test.mjs.
+    authenticatedDeviceFetch: transport,
+    probeDeviceHealth: async (url, options) => {
+      assert.equal(options.token, 'mock');
+      const response = await transport(new URL('/health', url));
+      return { health: await response.json(), baseUrl: new URL('/', url).toString() };
+    },
   });
   await vm.runInContext(`(async () => {\n${source}\n globalThis.bridge = {
     handleWsMessage, publishAtomEndpointState, recoverAtomAfterPostFailure, ensureAtomReachable,

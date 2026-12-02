@@ -20,10 +20,9 @@ public:
   bool ready() const { return ready_; }
   int lastError() const { return last_err_; }
 
-  // Registers GET /snapshot on the shared WebServer. Safe to call after
-  // server.begin() (ESP32 WebServer matches handlers per request). When
-  // authToken is non-empty, /snapshot requires the same ?token= / Bearer /
-  // X-Headroom-Auth credential as the audio ingress routes.
+  // Registers snapshot/status reads and POST diagnostic controls on the shared
+  // WebServer. Safe after server.begin(). Snapshot keeps the ingress auth policy;
+  // diagnostic mutations always require a configured token and valid credentials.
   void registerRoutes(WebServer& server, const String& authToken);
 
 private:
@@ -31,12 +30,15 @@ private:
   int last_err_ = 0;
   WebServer* server_ = nullptr;
   String authToken_;
+  bool audioTestPlayed_ = false;
+  uint32_t lastAudioTestMs_ = 0;
 
   void handleSnapshot();
   void handleStatus();
   void handleTune();
   void handleAudioTest();
   bool authorized();
+  bool authorizeDiagnostic();
 };
 
 #endif  // HEADROOM_M12

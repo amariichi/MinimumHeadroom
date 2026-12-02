@@ -17,11 +17,12 @@ import subprocess
 import sys
 import time
 import urllib.error
-import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterable
 from urllib.parse import urlparse, urlunparse
+
+from .health_proof import authenticated_device_url, pin_device_url, prove_device_health
 
 DEFAULT_REGISTRY_PATH = "~/.cache/minimum-headroom/atoms3r-devices.json"
 DEFAULT_M12_DEVICE_ID = "atom-headroom-m12"
@@ -213,7 +214,12 @@ def resolve_url_value(
 ) -> tuple[str, str]:
     """Return ``(url, source)`` respecting explicit-env > discovery."""
     if not is_auto(explicit_value):
-        return explicit_value.strip(), "env"
+        env = os.environ if env is None else env
+        token = env.get("ATOM_HEADROOM_AUTH_TOKEN") or env.get("MH_FACE_AUTH_TOKEN", "")
+        value = explicit_value.strip()
+        if token:
+            value = authenticated_device_url(value, token, device_id)
+        return value, "env"
     record = resolve_device(
         device_id,
         env=env,
@@ -230,8 +236,9 @@ def resolve_device_url(
     *,
     env: dict[str, str] | os._Environ[str] | None = None,
     refresh: bool = False,
+    auth_token: str | None = None,
 ) -> str:
-    record = resolve_device(device_id, env=env, refresh=refresh)
+    record = resolve_device(device_id, env=env, refresh=refresh, auth_token=auth_token)
     return device_url(record.base_url, path)
 
 
@@ -242,6 +249,7 @@ def resolve_device(
     refresh: bool = False,
     candidate_urls: Iterable[str] | None = None,
     health_probe: HealthProbe | None = None,
+    auth_token: str | None = None,
 ) -> DeviceRecord:
     env = os.environ if env is None else env
     now = time.time()
@@ -250,10 +258,10 @@ def resolve_device(
     records = load_registry(registry_path)
 
     cached = records.get(device_id)
-    if cached and not refresh and now - cached.last_seen <= cache_ttl_s:
+    auth_token = auth_token if auth_token is not None else (env.get("ATOM_HEADROOM_AUTH_TOKEN") or env.get("MH_FACE_AUTH_TOKEN", ""))
+    if cached and not auth_token and not refresh and now - cached.last_seen <= cache_ttl_s:
         return cached
 
-    auth_token = env.get("MH_FACE_AUTH_TOKEN", "")
     timeout_s = _positive_float(env.get("MH_DEVICE_DISCOVERY_TIMEOUT_MS"), DEFAULT_DISCOVERY_TIMEOUT_MS) / 1000.0
     concurrency = _positive_int(env.get("MH_DEVICE_DISCOVERY_CONCURRENCY"), DEFAULT_DISCOVERY_CONCURRENCY)
     probe = health_probe or probe_health
@@ -263,8 +271,10 @@ def resolve_device(
         else discover_candidate_urls(env=env, registry=records)
     )
 
+    if cached:
+        candidates.insert(0, cached.base_url)
     found = _probe_candidates(
-        candidates,
+        list(dict.fromkeys(candidates)),
         device_id=device_id,
         auth_token=auth_token,
         timeout_s=timeout_s,
@@ -272,9 +282,10 @@ def resolve_device(
         health_probe=probe,
     )
     if found is None:
-        if cached:
+        if cached and not auth_token:
             return cached
-        raise DeviceResolutionError(f"no AtomS3R device found for device_id={device_id!r}")
+        update = "; authenticated discovery requires health proof: update AtomS3R firmware and check device ID/token" if auth_token else ""
+        raise DeviceResolutionError(f"no AtomS3R device found for device_id={device_id!r}{update}")
 
     records[device_id] = found
     save_registry(records, registry_path)
@@ -315,19 +326,11 @@ def discover_candidate_urls(
 
 
 def probe_health(base_url: str, auth_token: str, timeout_s: float, device_id: str) -> dict | None:
-    req = urllib.request.Request(device_url(base_url, "/health"))
-    if auth_token:
-        req.add_header("X-Headroom-Auth", auth_token)
     try:
-        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
-            if resp.status < 200 or resp.status >= 300:
-                return None
-            payload = json.loads(resp.read().decode("utf-8"))
-    except (OSError, TimeoutError, ValueError, urllib.error.URLError):
+        _, payload = prove_device_health(base_url, auth_token, device_id, timeout_s)
+        return payload
+    except (OSError, TimeoutError, ValueError, RuntimeError, urllib.error.URLError):
         return None
-    if not _health_matches(payload, device_id):
-        return None
-    return payload
 
 
 def _probe_candidates(
@@ -344,6 +347,7 @@ def _probe_candidates(
     found: DeviceRecord | None = None
 
     def probe_one(url: str) -> DeviceRecord | None:
+        url = pin_device_url(url)
         payload = health_probe(url, auth_token, timeout_s, device_id)
         if not payload:
             return None
@@ -351,7 +355,7 @@ def _probe_candidates(
         return DeviceRecord(
             device_id=device_id,
             base_url=normalize_base_url(url),
-            ip=str(payload.get("ip") or parsed.hostname or ""),
+            ip=parsed.hostname or "",
             last_seen=time.time(),
         )
 
@@ -370,14 +374,6 @@ def _probe_candidates(
     finally:
         executor.shutdown(wait=False, cancel_futures=True)
     return found
-
-
-def _health_matches(payload: object, device_id: str) -> bool:
-    if not isinstance(payload, dict):
-        return False
-    if payload.get("ok") is not True or payload.get("service") != "atoms3r-headroom":
-        return False
-    return payload.get("device_id") == device_id
 
 
 def _run_text(cmd: list[str]) -> str:

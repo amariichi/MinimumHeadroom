@@ -132,8 +132,8 @@ void startSetupPortal() {
   setupMode = setupPortal.begin();
   wifiConnected = false;
   if (setupMode) {
-    Serial.printf("setup portal ssid=%s ip=%s\n", setupPortal.ssid().c_str(),
-                  setupPortal.ip().toString().c_str());
+    Serial.printf("setup portal ssid=%s ip=%s password=%s\n", setupPortal.ssid().c_str(),
+                  setupPortal.ip().toString().c_str(), setupPortal.password().c_str());
   } else {
     Serial.println("setup portal failed to start");
   }

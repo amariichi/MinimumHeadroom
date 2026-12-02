@@ -1,5 +1,7 @@
 #include "headroom_setup_portal.h"
 
+#include <esp_system.h>
+
 namespace {
 
 constexpr byte kDnsPort = 53;
@@ -52,6 +54,21 @@ float requestFloat(WebServer& server, const char* name, float fallback) {
   return server.arg(name).toFloat();
 }
 
+String replacementValue(WebServer& server, const char* field, const char* clearField,
+                        const String& current) {
+  if (server.arg(clearField) == "1") return String();
+  const String replacement = server.arg(field);
+  return replacement.length() > 0 ? replacement : current;
+}
+
+bool hasConflictingReplacement(WebServer& server) {
+  for (const char* field : {"wifi_pw", "wifi_pw2", "wifi_pw3", "auth", "http_base", "ws_url"}) {
+    const String clearField = String("clear_") + field;
+    if (server.arg(clearField) == "1" && server.arg(field).length() > 0) return true;
+  }
+  return false;
+}
+
 }  // namespace
 
 HeadroomSetupPortal::HeadroomSetupPortal(HeadroomSettings& settings)
@@ -73,7 +90,17 @@ bool HeadroomSetupPortal::begin() {
   ssid_ = String("RMH-SETUP-") + suffix;
 
   WiFi.mode(WIFI_AP);
-  if (!WiFi.softAP(ssid_.c_str())) {
+  // 16 uniformly selected base32 characters provide 80 bits of per-boot entropy.
+  // This setup key is shown only on the physical device / USB serial console.
+  constexpr char alphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  static_assert(sizeof(alphabet) == 33, "setup password alphabet must be base32");
+  uint8_t randomBytes[16];
+  esp_fill_random(randomBytes, sizeof(randomBytes));
+  password_ = String();
+  password_.reserve(sizeof(randomBytes));
+  for (uint8_t value : randomBytes) password_ += alphabet[value & 31];
+  if (!WiFi.softAP(ssid_.c_str(), password_.c_str())) {
+    password_ = String();
     return false;
   }
 
@@ -104,6 +131,10 @@ const String& HeadroomSetupPortal::ssid() const {
   return ssid_;
 }
 
+const String& HeadroomSetupPortal::password() const {
+  return password_;
+}
+
 IPAddress HeadroomSetupPortal::ip() const {
   return WiFi.softAPIP();
 }
@@ -113,6 +144,11 @@ void HeadroomSetupPortal::handleRoot() {
 }
 
 void HeadroomSetupPortal::handleSave() {
+  if (hasConflictingReplacement(server_)) {
+    server_.send(400, "text/html; charset=utf-8",
+                 renderPage("Choose a replacement or Clear for each field, not both."));
+    return;
+  }
   HeadroomSettingsData next = settingsFromRequest();
   if (!settings_.save(next)) {
     server_.send(500, "text/html; charset=utf-8", renderPage("Save failed. Check serial logs."));
@@ -156,33 +192,28 @@ String HeadroomSetupPortal::renderPage(const String& message) {
   html += F("<label>Wi-Fi SSID</label><input name='ssid' value='");
   html += htmlEscape(data.wifiSsid);
   html += F("' autocomplete='off'>");
-  html += F("<label>Wi-Fi password</label><input name='wifi_pw' type='password' value='");
-  html += htmlEscape(data.wifiPassword);
-  html += F("'>");
+  html += F("<label>Wi-Fi password (blank keeps current)</label><input name='wifi_pw' type='password' autocomplete='new-password'>");
+  html += F("<label><input name='clear_wifi_pw' type='checkbox' value='1'> Clear Wi-Fi password</label>");
   html += F("<label>Wi-Fi SSID 2 (optional, tried after #1)</label><input name='ssid2' value='");
   html += htmlEscape(data.wifiSsid2);
   html += F("' autocomplete='off'>");
-  html += F("<label>Wi-Fi password 2</label><input name='wifi_pw2' type='password' value='");
-  html += htmlEscape(data.wifiPassword2);
-  html += F("'>");
+  html += F("<label>Wi-Fi password 2 (blank keeps current)</label><input name='wifi_pw2' type='password' autocomplete='new-password'>");
+  html += F("<label><input name='clear_wifi_pw2' type='checkbox' value='1'> Clear Wi-Fi password 2</label>");
   html += F("<label>Wi-Fi SSID 3 (optional, tried after #2)</label><input name='ssid3' value='");
   html += htmlEscape(data.wifiSsid3);
   html += F("' autocomplete='off'>");
-  html += F("<label>Wi-Fi password 3</label><input name='wifi_pw3' type='password' value='");
-  html += htmlEscape(data.wifiPassword3);
-  html += F("'>");
-  html += F("<label>Face HTTP base</label><input name='http_base' value='");
-  html += htmlEscape(data.faceHttpBase);
-  html += F("'>");
-  html += F("<label>Face WebSocket URL</label><input name='ws_url' value='");
-  html += htmlEscape(data.faceWsUrl);
-  html += F("'>");
+  html += F("<label>Wi-Fi password 3 (blank keeps current)</label><input name='wifi_pw3' type='password' autocomplete='new-password'>");
+  html += F("<label><input name='clear_wifi_pw3' type='checkbox' value='1'> Clear Wi-Fi password 3</label>");
+  // Endpoint URLs can contain credentials too; never echo their stored contents.
+  html += F("<label>Face HTTP base (blank keeps current)</label><input name='http_base' autocomplete='off'>");
+  html += F("<label><input name='clear_http_base' type='checkbox' value='1'> Clear Face HTTP base</label>");
+  html += F("<label>Face WebSocket URL (blank keeps current)</label><input name='ws_url' autocomplete='off'>");
+  html += F("<label><input name='clear_ws_url' type='checkbox' value='1'> Clear Face WebSocket URL</label>");
   html += F("<label>PC mDNS host (optional, e.g. my-pc.local — auto-tracks the PC's LAN IP)</label><input name='mdns_host' value='");
   html += htmlEscape(data.mdnsHost);
   html += F("' autocomplete='off'>");
-  html += F("<label>Auth token</label><input name='auth' type='password' value='");
-  html += htmlEscape(data.authToken);
-  html += F("'>");
+  html += F("<label>Auth token (blank keeps current)</label><input name='auth' type='password' autocomplete='new-password'>");
+  html += F("<label><input name='clear_auth' type='checkbox' value='1'> Clear auth token</label>");
   html += F("<label>Device ID</label><input name='device_id' value='");
   html += htmlEscape(data.deviceId);
   html += F("'>");
@@ -270,15 +301,15 @@ String HeadroomSetupPortal::renderPage(const String& message) {
 HeadroomSettingsData HeadroomSetupPortal::settingsFromRequest() {
   HeadroomSettingsData next = settings_.editable();
   next.wifiSsid = server_.arg("ssid");
-  next.wifiPassword = server_.arg("wifi_pw");
+  next.wifiPassword = replacementValue(server_, "wifi_pw", "clear_wifi_pw", next.wifiPassword);
   next.wifiSsid2 = server_.arg("ssid2");
-  next.wifiPassword2 = server_.arg("wifi_pw2");
+  next.wifiPassword2 = replacementValue(server_, "wifi_pw2", "clear_wifi_pw2", next.wifiPassword2);
   next.wifiSsid3 = server_.arg("ssid3");
-  next.wifiPassword3 = server_.arg("wifi_pw3");
-  next.faceHttpBase = server_.arg("http_base");
-  next.faceWsUrl = server_.arg("ws_url");
+  next.wifiPassword3 = replacementValue(server_, "wifi_pw3", "clear_wifi_pw3", next.wifiPassword3);
+  next.faceHttpBase = replacementValue(server_, "http_base", "clear_http_base", next.faceHttpBase);
+  next.faceWsUrl = replacementValue(server_, "ws_url", "clear_ws_url", next.faceWsUrl);
   next.mdnsHost = server_.arg("mdns_host");
-  next.authToken = server_.arg("auth");
+  next.authToken = replacementValue(server_, "auth", "clear_auth", next.authToken);
   next.deviceId = server_.arg("device_id");
   next.displayAgentId = server_.arg("display_id");
   next.inputTargetAgentId = server_.arg("input_id");

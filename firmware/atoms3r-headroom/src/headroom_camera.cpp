@@ -63,6 +63,27 @@ String bearerToken(const String& authorization) {
   return token;
 }
 
+bool boundedIntArg(WebServer& server, const char* name, int fallback,
+                   int minimum, int maximum, int& result) {
+  if (!server.hasArg(name)) {
+    result = fallback;
+    return true;
+  }
+  const String value = server.arg(name);
+  // Diagnostic audio values are small unsigned decimal integers. Check the
+  // complete representation before conversion (toInt accepts partial input).
+  if (value.length() == 0 || value.length() > 5) return false;
+  int parsed = 0;
+  for (size_t i = 0; i < value.length(); ++i) {
+    const char digit = value.charAt(i);
+    if (digit < '0' || digit > '9') return false;
+    parsed = parsed * 10 + digit - '0';
+  }
+  if (parsed < minimum || parsed > maximum) return false;
+  result = parsed;
+  return true;
+}
+
 }  // namespace
 
 bool HeadroomCamera::begin() {
@@ -155,9 +176,15 @@ void HeadroomCamera::registerRoutes(WebServer& server, const String& authToken) 
   authToken_ = authToken;
   server.on("/snapshot", HTTP_GET, [this]() { handleSnapshot(); });
   server.on("/camera", HTTP_GET, [this]() { handleStatus(); });
-  server.on("/camera/tune", HTTP_GET, [this]() { handleTune(); });
-  server.on("/audiotest", HTTP_GET, [this]() { handleAudioTest(); });
-  Serial.println("camera routes registered: GET /snapshot[?full=1], GET /camera, GET /camera/tune, GET /audiotest");
+  server.on("/camera/tune", HTTP_POST, [this]() { handleTune(); });
+  server.on("/audiotest", HTTP_POST, [this]() { handleAudioTest(); });
+  for (const char* path : {"/camera/tune", "/audiotest"}) {
+    server.on(path, HTTP_GET, [this]() {
+      server_->sendHeader("Allow", "POST");
+      server_->send(405, "application/json", F("{\"ok\":false,\"error\":\"post_required\"}"));
+    });
+  }
+  Serial.println("camera routes registered: GET /snapshot[?full=1], GET /camera, authenticated POST /camera/tune, POST /audiotest");
 }
 
 void HeadroomCamera::handleStatus() {
@@ -178,8 +205,9 @@ void HeadroomCamera::handleStatus() {
 }
 
 void HeadroomCamera::handleTune() {
+  if (!authorizeDiagnostic()) return;
   // Live OCR tuning without a reflash: apply any provided query params to the
-  // sensor and report the resulting status. Unauthenticated diagnostics.
+  // sensor and report the resulting status. Authenticated diagnostic control.
   sensor_t* s = esp_camera_sensor_get();
   if (s == nullptr) {
     server_->send(503, "application/json", F("{\"ok\":false,\"error\":\"no_sensor\"}"));
@@ -207,15 +235,29 @@ void HeadroomCamera::handleTune() {
 }
 
 void HeadroomCamera::handleAudioTest() {
+  if (!authorizeDiagnostic()) return;
   // M12 audio bring-up diagnostic: report whether M5 thinks a speaker is
   // configured (Echo Base ES8311 detected) and play a test tone so the fault
   // (no-detect vs configured-but-silent) can be localized over HTTP. Params:
-  // freq (Hz), ms (duration), vol (0..200). Unauthenticated.
+  // freq (100..4000 Hz), ms (1..1000), vol (0..200), at most once per second.
+  int vol;
+  int freq;
+  int ms;
+  if (!boundedIntArg(*server_, "vol", 200, 0, 200, vol)
+      || !boundedIntArg(*server_, "freq", 880, 100, 4000, freq)
+      || !boundedIntArg(*server_, "ms", 400, 1, 1000, ms)) {
+    server_->send(400, "application/json", F("{\"ok\":false,\"error\":\"invalid_audio_parameters\"}"));
+    return;
+  }
+  const uint32_t now = millis();
+  if (audioTestPlayed_ && static_cast<uint32_t>(now - lastAudioTestMs_) < 1000) {
+    server_->sendHeader("Retry-After", "1");
+    server_->send(429, "application/json", F("{\"ok\":false,\"error\":\"audio_test_rate_limited\"}"));
+    return;
+  }
+  audioTestPlayed_ = true;
+  lastAudioTestMs_ = now;
   bool enabledBefore = M5.Speaker.isEnabled();
-  int requestedVolume = server_->hasArg("vol") ? server_->arg("vol").toInt() : 200;
-  uint8_t vol = static_cast<uint8_t>(constrain(requestedVolume, 0, 200));
-  int freq = server_->hasArg("freq") ? server_->arg("freq").toInt() : 880;
-  int ms = server_->hasArg("ms") ? server_->arg("ms").toInt() : 400;
   // Re-init the speaker in case it was left in mic/ADC mode, then play.
   M5.Speaker.begin();
   M5.Speaker.setVolume(vol);
@@ -235,6 +277,12 @@ void HeadroomCamera::handleAudioTest() {
            vol, freq, ms, M5.Speaker.isPlaying() ? "true" : "false");
   server_->sendHeader("Access-Control-Allow-Origin", "*");
   server_->send(200, "application/json", body);
+}
+
+bool HeadroomCamera::authorizeDiagnostic() {
+  if (authToken_.length() > 0 && authorized()) return true;
+  server_->send(401, "application/json", F("{\"ok\":false,\"error\":\"unauthorized\"}"));
+  return false;
 }
 
 bool HeadroomCamera::authorized() {

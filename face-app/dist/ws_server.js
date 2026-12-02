@@ -329,11 +329,29 @@ function originMatchesHost(origin, hostHeader) {
   }
 }
 
+function headerOccurrences(request, name) {
+  const headers = request.rawHeaders ?? [];
+  let count = 0;
+  for (let index = 0; index < headers.length; index += 2) {
+    if (headers[index].toLowerCase() === name) count += 1;
+  }
+  return count;
+}
+
+function hasTrustedLoopbackHost(request) {
+  if (headerOccurrences(request, 'host') !== 1 || typeof request.headers.host !== 'string') return false;
+  const match = request.headers.host.match(/^(localhost|127\.0\.0\.1|\[::1\])(?::([1-9]\d{0,4}))?$/i);
+  return Boolean(match) && (!match[2] || Number(match[2]) <= 65535);
+}
+
 function isAllowedOrigin(request, allowedOrigins) {
-  const origin = normalizeOrigin(request.headers.origin);
-  if (!origin) {
+  if (request.headers.origin === undefined) {
     return true;
   }
+  if (headerOccurrences(request, 'origin') !== 1 || typeof request.headers.origin !== 'string') return false;
+  const origin = normalizeOrigin(request.headers.origin);
+  // An opaque or malformed Origin is not a native client omitting the header.
+  if (!origin) return false;
   if (originMatchesHost(origin, request.headers.host)) {
     return true;
   }
@@ -578,6 +596,9 @@ export async function startFaceWebSocketServer(options = {}) {
     ? options.documentRoutes
     : {};
   const authToken = asNonEmptyString(options.authToken);
+  // Tokenless loopback mode must not trust a browser's arbitrary DNS hostname.
+  // Configured-token clients retain authenticated reverse-proxy/mobile access.
+  const requireLoopbackHost = !authToken && isLoopbackHostname(host);
   const requireOriginCheck = options.requireOriginCheck === true;
   const sendAudioToArduino = options.sendAudioToArduino === true;
   const terminalSocketHighWaterBytes = Number.isFinite(options.terminalSocketHighWaterBytes)
@@ -1092,6 +1113,10 @@ export async function startFaceWebSocketServer(options = {}) {
       parsedUrl = new URL('/', 'http://127.0.0.1');
     }
     const isApiRequest = parsedUrl.pathname.startsWith('/api/');
+    if (requireLoopbackHost && !hasTrustedLoopbackHost(request)) {
+      writeAuthError(response, 403, 'host_not_allowed', isApiRequest);
+      return;
+    }
     const cookieHeader = hasValidQueryToken(parsedUrl, authToken) ? authCookieHeader(authToken) : null;
     if (cookieHeader) {
       response.setHeader('set-cookie', cookieHeader);
@@ -1133,6 +1158,12 @@ export async function startFaceWebSocketServer(options = {}) {
       }
     })();
     const incomingPath = parsedUrl.pathname;
+
+    if (requireLoopbackHost && !hasTrustedLoopbackHost(request)) {
+      socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
 
     if (incomingPath !== wsPath) {
       socket.write('HTTP/1.1 404 Not Found\r\n\r\n');

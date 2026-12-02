@@ -45,7 +45,7 @@ def test_network_capture_source_reresolves_after_failures(monkeypatch):
 
     calls: list[str] = []
 
-    def fake_get(url: str, timeout: float, headers=None):
+    def fake_get(url: str, timeout: float, headers=None, **kwargs):
         calls.append(url)
         if url == "http://old.invalid/snapshot":
             return Response(b"", ok=False)
@@ -90,7 +90,7 @@ def test_network_capture_sends_auth_header(monkeypatch):
 
     class _Httpx:
         @staticmethod
-        def get(url, timeout=None, headers=None):
+        def get(url, timeout=None, headers=None, **kwargs):
             seen["url"] = url
             seen["headers"] = headers or {}
             return _Resp()
@@ -98,6 +98,7 @@ def test_network_capture_sends_auth_header(monkeypatch):
     import vision_worker.capture as capture_mod
     monkeypatch.setitem(__import__("sys").modules, "httpx", _Httpx)
 
+    monkeypatch.setattr(capture_mod, "authenticated_device_url", lambda url, *_: url)
     src = NetworkCaptureSource("http://cam.example/snapshot", auth_token="tok-123")
     assert src.capture() == b"jpegbytes"
     assert seen["headers"].get("X-Headroom-Auth") == "tok-123"

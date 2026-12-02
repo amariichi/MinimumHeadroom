@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import os, { networkInterfaces } from 'node:os';
 import path from 'node:path';
+import { authenticatedDeviceFetch, probeDeviceHealth } from './atoms3r_health_proof.mjs';
 
 const DEFAULT_ATOM_URL = 'http://atom-headroom.local';
 const MAX_ATOM_SPEAKER_VOLUME = 200;
@@ -131,37 +132,13 @@ function isAuto(value) {
 
 function normalizeBaseUrl(value) {
   const parsed = new URL(value);
-  if (!['http:', 'https:'].includes(parsed.protocol)) {
-    throw new Error(`Atom URL must use http or https: ${value}`);
+  if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) {
+    throw new Error('Atom URL must use http or https without userinfo');
   }
   parsed.pathname = '/';
   parsed.search = '';
   parsed.hash = '';
   return parsed.toString();
-}
-
-function authHeaders(token) {
-  return token ? { 'x-headroom-auth': token } : {};
-}
-
-function isExpectedHealth(payload, expectedDeviceId) {
-  return payload?.ok === true
-    && payload?.service === 'atoms3r-headroom'
-    && (!expectedDeviceId || payload.device_id === expectedDeviceId);
-}
-
-async function probeHealth(baseUrl, token, expectedDeviceId, timeoutMs) {
-  try {
-    const response = await fetch(new URL('/health', baseUrl), {
-      headers: authHeaders(token),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (!response.ok) return null;
-    const payload = await response.json().catch(() => null);
-    return isExpectedHealth(payload, expectedDeviceId) ? payload : null;
-  } catch {
-    return null;
-  }
 }
 
 function parseDiscoverySubnets(value) {
@@ -194,11 +171,11 @@ function discoveryCandidates(configuredUrl) {
   return [...urls];
 }
 
-async function discoverAtom(configuredUrl, token, expectedDeviceId) {
-  const direct = await probeHealth(configuredUrl, token, expectedDeviceId, 3000);
-  if (direct) return { baseUrl: configuredUrl, health: direct };
-  if (process.env.ATOM_HEADROOM_DISCOVERY === '0') {
-    throw new Error(`Atom is not reachable at ${configuredUrl}`);
+async function discoverAtom(configuredUrl, auth) {
+  try {
+    return await probeDeviceHealth(configuredUrl, auth);
+  } catch (error) {
+    if (process.env.ATOM_HEADROOM_DISCOVERY === '0') throw error;
   }
 
   const candidates = discoveryCandidates(configuredUrl);
@@ -212,8 +189,8 @@ async function discoverAtom(configuredUrl, token, expectedDeviceId) {
   async function worker() {
     while (!found && cursor < candidates.length) {
       const baseUrl = candidates[cursor++];
-      const health = await probeHealth(baseUrl, token, expectedDeviceId, timeoutMs);
-      if (health && !found) found = { baseUrl, health };
+      const candidate = await probeDeviceHealth(baseUrl, { ...auth, timeoutMs }).catch(() => null);
+      if (candidate && !found) found = candidate;
     }
   }
   await Promise.all(
@@ -252,20 +229,18 @@ async function main() {
     return;
   }
 
-  const found = await discoverAtom(configuredUrl, token, expectedDeviceId);
+  const auth = { token, deviceId: expectedDeviceId, timeoutMs: options.timeoutMs };
+  const found = await discoverAtom(configuredUrl, auth);
   if (!Number.isInteger(found.health.speaker_volume)) {
     throw new Error('Atom firmware does not expose speaker_volume; flash the updated firmware first');
   }
   const previous = found.health.speaker_volume;
-  const response = await fetch(new URL('/api/headroom/volume', found.baseUrl), {
+  const response = await authenticatedDeviceFetch(new URL('/api/headroom/volume', found.baseUrl), {
     method: 'POST',
-    headers: {
-      ...authHeaders(token),
-      'content-type': 'application/json',
-    },
+    headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ volume: selected.volume }),
     signal: AbortSignal.timeout(options.timeoutMs),
-  });
+  }, auth);
   const responseText = await response.text();
   let payload = null;
   try { payload = JSON.parse(responseText); } catch { /* reported below */ }
@@ -273,13 +248,8 @@ async function main() {
     throw new Error(`Atom volume request failed status=${response.status} body=${responseText.slice(0, 160)}`);
   }
 
-  const verified = await probeHealth(
-    found.baseUrl,
-    token,
-    expectedDeviceId,
-    options.timeoutMs,
-  );
-  if (!verified || verified.speaker_volume !== selected.volume) {
+  const { health } = await probeDeviceHealth(found.baseUrl, auth);
+  if (health.speaker_volume !== selected.volume) {
     throw new Error('Atom accepted the volume request, but /health did not confirm the new value');
   }
   console.log(

@@ -46,7 +46,7 @@ def test_resolver_precedence_env_override_wins(tmp_path):
         device_id="atom-headroom-m12",
         path="/snapshot",
         env={"MH_DEVICE_REGISTRY_PATH": str(tmp_path / "devices.json")},
-        candidate_urls=["http://discovered.invalid/"],
+        candidate_urls=["http://192.0.2.55/"],
         health_probe=lambda *_: {
             "ok": True,
             "service": "atoms3r-headroom",
@@ -62,7 +62,7 @@ def test_resolver_discovers_when_value_is_auto(tmp_path):
     def probe(base_url, auth_token, timeout_s, device_id):
         assert auth_token == "token"
         assert device_id == "atom-headroom-m12"
-        if base_url == "http://candidate.invalid/":
+        if base_url == "http://192.0.2.55/":
             return {
                 "ok": True,
                 "service": "atoms3r-headroom",
@@ -81,12 +81,12 @@ def test_resolver_discovers_when_value_is_auto(tmp_path):
             "MH_DEVICE_DISCOVERY_CONCURRENCY": "1",
         },
         refresh=True,
-        candidate_urls=["http://wrong.invalid/", "http://candidate.invalid/"],
+        candidate_urls=["http://192.0.2.99/", "http://192.0.2.55/"],
         health_probe=probe,
     )
 
     assert source == "discovery"
-    assert url == "http://candidate.invalid/api/headroom/audio"
+    assert url == "http://192.0.2.55/api/headroom/audio"
 
 
 def test_resolver_reports_clear_error_when_no_device(tmp_path):
@@ -100,6 +100,6 @@ def test_resolver_reports_clear_error_when_no_device(tmp_path):
                 "MH_DEVICE_DISCOVERY_CONCURRENCY": "1",
             },
             refresh=True,
-            candidate_urls=["http://candidate.invalid/"],
+            candidate_urls=["http://192.0.2.55/"],
             health_probe=lambda *_: None,
         )

@@ -14,6 +14,7 @@ public:
   void handleClient();
   bool active() const;
   const String& ssid() const;
+  const String& password() const;
   IPAddress ip() const;
 
 private:
@@ -21,6 +22,7 @@ private:
   WebServer server_;
   DNSServer dns_;
   String ssid_;
+  String password_;
   String macAddress_;
   bool active_ = false;
 

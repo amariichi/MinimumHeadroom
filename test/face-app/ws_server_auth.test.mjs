@@ -323,3 +323,81 @@ test('face app refuses non-loopback bind without auth token', async () => {
   assert.equal(code, 2);
   assert.match(stderr, /MH_FACE_AUTH_TOKEN is required/);
 });
+
+test('tokenless loopback HTTP rejects rebinding hosts and opaque origins before API dispatch', async t => {
+  const dispatched = [];
+  const server = await startFaceWebSocketServer({
+    host: '127.0.0.1', port: 0, requireOriginCheck: true,
+    onHttpRequest(request, response) {
+      dispatched.push(request.url);
+      response.writeHead(204); response.end(); return true;
+    }, log: { info() {}, error() {} }
+  });
+  t.after(() => server.stop());
+  const localHost = `127.0.0.1:${server.port}`;
+  for (const [host, origin] of [
+    ['attacker.example', 'http://attacker.example'],
+    ['attacker.example', null],
+    ['localhost.attacker.example', 'http://localhost.attacker.example'],
+    ['127.0.0.1.attacker.example', null],
+    [localHost, 'null'],
+    [localHost, 'invalid-origin'],
+    ['user@127.0.0.1', null],
+    ['localhost:99999', null]
+  ]) {
+    const result = await rawHttpRequest({ port: server.port, request: [
+      'POST /api/agents/add HTTP/1.1', `Host: ${host}`,
+      ...(origin === null ? [] : [`Origin: ${origin}`]),
+      'Content-Type: application/json', 'Content-Length: 2', 'Connection: close', '', '{}'
+    ].join('\r\n') });
+    assert.match(result, /^HTTP\/1\.1 403 Forbidden/);
+    assert.equal(dispatched.length, 0, 'untrusted request reached the API handler');
+  }
+  const duplicate = await rawHttpRequest({ port: server.port, request: [
+    'GET /api/health HTTP/1.1', `Host: ${localHost}`, 'Host: attacker.example',
+    'Connection: close', '', ''
+  ].join('\r\n') });
+  assert.match(duplicate, /^HTTP\/1\.1 (400|403) /);
+  assert.equal(dispatched.length, 0);
+  assert.equal((await fetch(`${server.httpUrl}api/health`, {
+    headers: { Origin: new URL(server.httpUrl).origin }
+  })).status, 204);
+  assert.equal((await fetch(`${server.httpUrl}api/health`)).status, 204);
+  assert.equal(dispatched.length, 2);
+});
+
+test('tokenless loopback WebSocket rejects rebinding hosts before admitting a socket', async t => {
+  const server = await startFaceWebSocketServer({
+    host: '127.0.0.1', port: 0, requireOriginCheck: true,
+    log: { info() {}, error() {} }
+  });
+  t.after(() => server.stop());
+  for (const [host, origin] of [
+    ['attacker.example', 'http://attacker.example'], ['attacker.example', null],
+    [`127.0.0.1:${server.port}`, 'null']
+  ]) {
+    const denied = await rawHttpRequest({ port: server.port, request: [
+      'GET /ws HTTP/1.1', `Host: ${host}`, 'Upgrade: websocket', 'Connection: Upgrade',
+      'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==', 'Sec-WebSocket-Version: 13',
+      ...(origin === null ? [] : [`Origin: ${origin}`]), '', ''
+    ].join('\r\n') });
+    assert.match(denied, /^HTTP\/1\.1 403 Forbidden/);
+  }
+  const native = new WebSocket(server.url);
+  t.after(() => native.close());
+  await waitForOpen(native);
+});
+
+test('configured-token access retains authenticated mobile proxy hostnames', async t => {
+  const server = await startFaceWebSocketServer({
+    host: '127.0.0.1', port: 0, authToken: 'proxy-fixture-token', requireOriginCheck: true,
+    onHttpRequest(_request, response) { response.writeHead(204); response.end(); return true; },
+    log: { info() {}, error() {} }
+  });
+  t.after(() => server.stop());
+  const result = await rawHttpRequest({ port: server.port, request: [
+    'GET /api/health HTTP/1.1', 'Host: mobile.example.test', 'Origin: https://mobile.example.test',
+    'Authorization: Bearer proxy-fixture-token', 'Connection: close', '', ''
+  ].join('\r\n') });
+  assert.match(result, /^HTTP\/1\.1 204 No Content/);
+});

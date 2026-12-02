@@ -85,6 +85,8 @@ bool HeadroomSettings::save(const HeadroomSettingsData& next) {
   prefs.putString("ws_url", normalized.faceWsUrl);
   prefs.putString("mdns_host", normalized.mdnsHost);
   prefs.putString("auth", normalized.authToken);
+  // Distinguish an explicit saved empty token from legacy missing/empty defaults.
+  prefs.putBool("auth_set", true);
   prefs.putString("device_id", normalized.deviceId);
   prefs.putString("display_id", normalized.displayAgentId);
   prefs.putString("input_id", normalized.inputTargetAgentId);
@@ -296,7 +298,8 @@ void HeadroomSettings::loadNvsOverrides() {
   }
   data_.mdnsHost = readString(prefs, "mdns_host", data_.mdnsHost);
   data_.authToken = readString(prefs, "auth", data_.authToken);
-  if (data_.authToken.length() == 0 && compileAuthToken.length() > 0) {
+  if (data_.authToken.length() == 0 && compileAuthToken.length() > 0
+      && !prefs.getBool("auth_set", false)) {
     data_.authToken = compileAuthToken;
   }
   data_.deviceId = readString(prefs, "device_id", data_.deviceId);

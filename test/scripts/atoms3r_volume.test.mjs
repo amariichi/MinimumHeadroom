@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { createHmac } from 'node:crypto';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import test from 'node:test';
+import { healthProofMessage } from '../../scripts/atoms3r_health_proof.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const script = path.join(repoRoot, 'scripts/atoms3r-volume.mjs');
@@ -61,16 +63,27 @@ test('runtime volume accepts 200 and rejects the noisy range above it', async ()
 
 test('authenticated runtime change is verified through Atom health', async (t) => {
   let volume = 112;
-  let healthRequests = 0;
+  const healthNonces = new Set();
   let volumeRequests = 0;
   const server = http.createServer((request, response) => {
-    if (request.method === 'GET' && request.url === '/health') {
-      healthRequests += 1;
+    const url = new URL(request.url, 'http://127.0.0.1');
+    if (request.method === 'GET' && url.pathname === '/health') {
+      const nonce = url.searchParams.get('proof_nonce');
+      assert.equal(request.headers['x-headroom-auth'], undefined);
+      assert.equal(url.searchParams.get('proof_version'), '1');
+      healthNonces.add(nonce);
+      const deviceId = 'atom-headroom-1';
+      const ip = '127.0.0.1';
       response.writeHead(200, { 'content-type': 'application/json' });
       response.end(JSON.stringify({
         ok: true,
         service: 'atoms3r-headroom',
-        device_id: 'atom-headroom-1',
+        device_id: deviceId,
+        health_proof: {
+          version: 1, nonce, device_id: deviceId, ip,
+          hmac_sha256: createHmac('sha256', 'test-secret')
+            .update(healthProofMessage(nonce, deviceId, ip)).digest('hex'),
+        },
         speaker_volume: volume,
       }));
       return;
@@ -111,6 +124,28 @@ test('authenticated runtime change is verified through Atom health', async (t) =
   assert.match(result.stdout, /saved reboot baseline unchanged/);
   assert.doesNotMatch(result.stdout + result.stderr, /test-secret/);
   assert.equal(volume, 160);
-  assert.equal(healthRequests, 2);
+  assert.equal(healthNonces.size, 3);
   assert.equal(volumeRequests, 1);
+});
+
+test('an unverified endpoint receives only a credential-free health check', async (t) => {
+  const requests = [];
+  const server = http.createServer((request, response) => {
+    requests.push(request);
+    response.end(JSON.stringify({
+      ok: true, service: 'atoms3r-headroom', device_id: 'atom-headroom-1', speaker_volume: 112,
+    }));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const result = await run(['--url', `http://127.0.0.1:${server.address().port}/?token=test-secret`, '--preset', 'mute']);
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /health proof/);
+  assert.doesNotMatch(result.stdout + result.stderr, /test-secret/);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].method, 'GET');
+  const url = new URL(requests[0].url, 'http://127.0.0.1');
+  assert.equal(url.pathname, '/health');
+  assert.equal(url.searchParams.has('token'), false);
+  assert.equal(requests[0].headers['x-headroom-auth'], undefined);
 });

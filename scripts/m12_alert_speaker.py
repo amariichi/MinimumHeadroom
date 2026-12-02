@@ -53,6 +53,8 @@ from vision_worker.device_discovery import (  # noqa: E402
     resolve_device_url,
 )
 
+from vision_worker.health_proof import authenticated_device_url, device_opener  # noqa: E402
+
 M12_DEVICE_ID = os.getenv("MH_M12_DEVICE_ID", DEFAULT_M12_DEVICE_ID)
 M12_AUDIO_URL = os.getenv("M12_AUDIO_URL", "auto")
 AUTH_TOKEN = os.getenv("MH_FACE_AUTH_TOKEN", "")
@@ -75,7 +77,8 @@ _send_failures = 0
 def _resolve_m12_audio_url(refresh: bool = True) -> bool:
     global M12_AUDIO_URL
     try:
-        resolved = resolve_device_url(M12_DEVICE_ID, "/api/headroom/audio", refresh=refresh)
+        resolved = resolve_device_url(M12_DEVICE_ID, "/api/headroom/audio", refresh=refresh,
+                                      auth_token=AUTH_TOKEN)
     except DeviceResolutionError as exc:
         print(f"[m12-speaker] device discovery failed for {M12_DEVICE_ID}: {exc}", file=sys.stderr, flush=True)
         return False
@@ -109,13 +112,15 @@ def _synth_wav(text: str) -> bytes:
 
 
 def _send_once(url: str, wav: bytes) -> int:
+    if AUTH_TOKEN:
+        url = authenticated_device_url(url, AUTH_TOKEN, M12_DEVICE_ID)
     req = urllib.request.Request(
         url,
         data=wav,
         headers={"Content-Type": "audio/wav", "X-Headroom-Auth": AUTH_TOKEN},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=20) as r:
+    with device_opener().open(req, timeout=20) as r:
         return r.status
 
 
