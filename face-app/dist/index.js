@@ -480,7 +480,8 @@ atomVadTimeoutTimer.unref?.();
 const operatorAsrProxy = createOperatorAsrProxy({
   baseUrl: operatorAsrBaseUrl,
   endpointUrl: operatorAsrEndpointUrl,
-  modelJa: process.env.MH_OPERATOR_ASR_MODEL_JA ?? '',
+  modelJa: process.env.MH_OPERATOR_ASR_MODEL_JA,
+  modelJaPreset: process.env.MH_OPERATOR_ASR_JA_PRESET,
   modelEn: process.env.MH_OPERATOR_ASR_MODEL_EN ?? '',
   requestTimeoutMs: Number.isNaN(operatorAsrTimeoutMs) ? 20_000 : operatorAsrTimeoutMs,
   onBargeIn: (reason) => {

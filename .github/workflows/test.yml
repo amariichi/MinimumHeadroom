@@ -26,3 +26,5 @@ jobs:
             npm install
           fi
       - run: npm test
+      - name: Test pinned Japanese ASR model preparation
+        run: PYTHONPATH=asr-worker/src python3 -m unittest discover -s asr-worker/tests
