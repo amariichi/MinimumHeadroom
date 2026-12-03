@@ -360,3 +360,44 @@ test('operator ASR proxy does not invoke onAcceptedSpeech on invalid ASR respons
   assert.equal(response.result().statusCode, 502);
   assert.deepEqual(accepted, []);
 });
+
+test('Japanese dialogue preset is opt-in and confined to the existing local Japanese route', async () => {
+  const local = 'http://127.0.0.1:8091';
+  const external = 'https://speech.example.invalid';
+  const cases = [
+    { label: 'off by default', options: {}, lang: 'ja', url: local + '/v1/asr/ja' },
+    { label: 'opted-in JA', options: { modelJaPreset: 'dialogue' }, lang: 'ja', url: local + '/v1/asr/ja', model: 'local-ja-dialogue' },
+    { label: 'opted-in EN unchanged', options: { modelJaPreset: 'dialogue' }, lang: 'en', url: local + '/v1/asr/en' },
+    { label: 'IPv6 loopback', options: { baseUrl: 'http://[::1]:9291', modelJaPreset: 'dialogue' }, lang: 'ja', url: 'http://[::1]:9291/v1/asr/ja', model: 'local-ja-dialogue' },
+    { label: 'explicit override', options: { modelJaPreset: 'dialogue', modelJa: 'example/custom' }, lang: 'ja', url: local + '/v1/asr/ja', model: 'example/custom' },
+    { label: 'empty override', options: { modelJaPreset: 'dialogue', modelJa: '' }, lang: 'ja', url: local + '/v1/asr/ja' },
+    { label: 'remote unaffected', options: { baseUrl: external, modelJaPreset: 'dialogue' }, lang: 'ja', url: external + '/v1/asr/ja' },
+    { label: 'explicit endpoint unaffected', options: { endpointUrl: local + '/custom', modelJaPreset: 'dialogue' }, lang: 'ja', url: local + '/custom' },
+    { label: 'custom base path unaffected', options: { baseUrl: local + '/custom', modelJaPreset: 'dialogue' }, lang: 'ja', url: local + '/custom/v1/asr/ja' }
+  ];
+
+  for (const { label, options, lang, url, model } of cases) {
+    let upstream;
+    const bytes = Buffer.from([0, 1, 2, 255]);
+    const proxy = createOperatorAsrProxy({
+      baseUrl: local,
+      ...options,
+      fetchImpl: async (destination, request) => {
+        upstream = { destination: String(destination), redirect: request.redirect, body: JSON.parse(request.body) };
+        return { ok: true, text: async () => JSON.stringify({ text: 'synthetic', language: lang }) };
+      }
+    });
+    const response = createMockResponse();
+    await proxy.handleHttpRequest(createMockRequest({
+      url: '/api/operator/asr?lang=' + lang,
+      headers: { 'content-type': 'audio/wav' },
+      body: bytes
+    }), response);
+    assert.equal(response.result().statusCode, 200, label);
+    assert.deepEqual(upstream, {
+      destination: url,
+      redirect: model === 'local-ja-dialogue' ? 'error' : undefined,
+      body: { audioBase64: bytes.toString('base64'), mimeType: 'audio/wav', ...(model ? { model } : {}) }
+    }, label);
+  }
+});

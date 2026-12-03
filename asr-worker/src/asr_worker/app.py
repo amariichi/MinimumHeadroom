@@ -17,6 +17,8 @@ from fastapi import FastAPI, HTTPException
 from nemo.collections.asr.models import ASRModel
 from pydantic import BaseModel, Field
 
+from .dialogue_model import ALIAS as DIALOGUE_ALIAS, get_dialogue_model
+
 
 Language = Literal["ja", "en", "mixed", "unknown"]
 
@@ -83,13 +85,28 @@ class ModelRegistry:
             if model is not None:
                 return model
 
+            local_path = None
+            if model_name == DIALOGUE_ALIAS:
+                try:
+                    local_path = get_dialogue_model()
+                except RuntimeError as exc:
+                    # Do not expose the local cache path or connectivity details.
+                    raise HTTPException(
+                        status_code=503,
+                        detail="Japanese dialogue model unavailable. Run: uv run --locked --project asr-worker python -m asr_worker.dialogue_model",
+                    ) from exc
+
             if self.settings.single_model_cache and self.settings.device == "cuda" and self._cache:
                 self._evict_all_locked()
 
-            model = ASRModel.from_pretrained(
-                model_name=model_name,
-                map_location=resolve_map_location(self.settings.device),
-            )
+            location = resolve_map_location(self.settings.device)
+            if local_path is not None:
+                try:
+                    model = ASRModel.restore_from(str(local_path), map_location=location)
+                except Exception as exc:
+                    raise HTTPException(status_code=503, detail="Japanese dialogue model could not initialize") from exc
+            else:
+                model = ASRModel.from_pretrained(model_name=model_name, map_location=location)
             self._cache[model_name] = model
             return model
 

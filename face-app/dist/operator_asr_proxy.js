@@ -128,6 +128,26 @@ function resolveUpstreamUrl(endpointUrl, baseUrl, language) {
   return base;
 }
 
+function selectJapaneseModel(modelOverride, preset, endpointUrl, baseUrl) {
+  // Even an explicitly empty override disables the preset.
+  if (modelOverride !== undefined && modelOverride !== null) {
+    return asNonEmptyString(modelOverride);
+  }
+  if (preset !== 'dialogue' || endpointUrl || !baseUrl) return null;
+  try {
+    const url = new URL(baseUrl);
+    // Only send our local-worker alias to a plain, literal loopback base.
+    // Preset selection never rewrites or otherwise changes the audio destination.
+    if (url.protocol === 'http:' && ['127.0.0.1', '[::1]'].includes(url.hostname)
+        && url.pathname === '/' && !url.username && !url.password && !url.search && !url.hash) {
+      return 'local-ja-dialogue';
+    }
+  } catch {
+    // Leave existing upstream URL handling unchanged.
+  }
+  return null;
+}
+
 export function createOperatorAsrProxy(options = {}) {
   const log = toLogger(options.log ?? console);
   const endpointUrl = asNonEmptyString(options.endpointUrl);
@@ -135,7 +155,7 @@ export function createOperatorAsrProxy(options = {}) {
   const requestTimeoutMs = Number.isFinite(options.requestTimeoutMs) ? Math.max(500, Math.floor(options.requestTimeoutMs)) : 20_000;
   const maxBodyBytes = Number.isFinite(options.maxBodyBytes) ? Math.max(1024, Math.floor(options.maxBodyBytes)) : 10 * 1024 * 1024;
   const modelEn = asNonEmptyString(options.modelEn);
-  const modelJa = asNonEmptyString(options.modelJa);
+  const modelJa = selectJapaneseModel(options.modelJa, options.modelJaPreset, endpointUrl, baseUrl);
   const env = options.env && typeof options.env === 'object' ? options.env : process.env;
   const fallbackLanguage = languageDefaultFromMhLang(env.MH_LANG, 'en');
   const fetchImpl = typeof options.fetchImpl === 'function' ? options.fetchImpl : globalThis.fetch;
@@ -226,6 +246,7 @@ export function createOperatorAsrProxy(options = {}) {
             'content-type': 'application/json'
           },
           body: JSON.stringify(requestBody),
+          ...(requestedLanguage === 'ja' && modelJa === 'local-ja-dialogue' ? { redirect: 'error' } : {}),
           signal: abortController.signal
         });
 

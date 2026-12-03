@@ -240,6 +240,27 @@ node scripts/atoms3r-provision.mjs --asr-lang en
 
 Kokoro voices are accent-bound: `jf_alpha` speaking English sounds heavily Japanese-accented, and `af_heart` speaking Japanese is similarly unnatural. Mixed-language sessions must pick one Kokoro voice. TTS auto-detects the text language per chunk, and the agent replies in the language you speak.
 
+<a id="en-japanese-ptt-dialogue"></a>
+### Optional Japanese push-to-talk model
+
+To use [DeNA's dialogue-tuned Japanese Parakeet](https://huggingface.co/dena-ai/parakeet-tdt_ctc-0.6b-ja-dialogue), first prepare the model from the repository root:
+
+```bash
+uv run --locked --project asr-worker python -m asr_worker.dialogue_model
+```
+
+Then add this to `~/.config/minimum-headroom.env` and restart the existing Operator stack in place, keeping your current profile:
+
+```bash
+MH_OPERATOR_ASR_JA_PRESET=dialogue
+```
+
+This preset applies to Japanese push-to-talk in the browser and on a Face AtomS3R configured for Japanese, when using the built-in NeMo worker over loopback HTTP (`127.0.0.1` or `[::1]`), not a custom ASR endpoint or path. No firmware update is required for this model change. English PTT still uses Parakeet v2 by default. Hands-free VAD, realtime ASR, and Interpreter mode are not changed by this preset.
+
+The original NVIDIA Japanese model remains the default. Remove the preset to revert, or set `MH_OPERATOR_ASR_MODEL_JA=nvidia/parakeet-tdt_ctc-0.6b-ja` to select it explicitly. Any explicit `MH_OPERATOR_ASR_MODEL_JA` takes precedence; an empty value disables the preset.
+
+DeNA fine-tuned NVIDIA's base checkpoint. The model is licensed under CC BY 4.0 and is not bundled. The preparation command downloads the pinned public checkpoint (about 2.49 GB) without using a Hugging Face login and checks its SHA-256. Recognition uses the prepared cache offline. If the file is missing or fails verification, run the preparation command again; the preset does not silently switch models. With the built-in local ASR worker, the audio is transcribed on your PC, not sent to the model download host. The resulting text is passed to your selected agent, which may use a cloud service. If you configure a remote ASR endpoint, audio goes to that endpoint instead; do not assume it stays on your PC.
+
 Choose one startup path depending on your goal.
 Before starting, configure your coding agent for MCP (see [Agent Setup](#en-agent-setup)), set up the agent-specific `AGENTS.md`, and reflect `doc/examples/AGENT_RULES.md` in the agent instructions. If you want a ready-to-paste starting point, use `doc/examples/AGENTS.sample.md` as the template for your project-local `AGENTS.md`.
 

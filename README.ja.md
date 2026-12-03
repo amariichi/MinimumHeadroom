@@ -240,6 +240,27 @@ node scripts/atoms3r-provision.mjs --asr-lang en
 
 Kokoro の音声はアクセントに強く結びついています。`jf_alpha` の英語はかなり日本語訛りに聞こえ、`af_heart` の日本語も同じように不自然です。混在言語セッションでは Kokoro 音声を 1 つ選ぶ必要があります。TTS はチャンクごとにテキスト言語を自動判定し、エージェントは話しかけられた言語で返答します。
 
+<a id="ja-japanese-ptt-dialogue"></a>
+### 日本語の長押し音声入力に会話向けモデルを使う（任意）
+
+[DeNAの会話向け日本語Parakeet](https://huggingface.co/dena-ai/parakeet-tdt_ctc-0.6b-ja-dialogue)を使うには、まずリポジトリのルートでモデルを準備します。
+
+```bash
+uv run --locked --project asr-worker python -m asr_worker.dialogue_model
+```
+
+次に `~/.config/minimum-headroom.env` に以下を追加し、今の起動プロファイルのまま既存のオペレータースタックを再起動します。
+
+```bash
+MH_OPERATOR_ASR_JA_PRESET=dialogue
+```
+
+組み込みのNeMoワーカーにループバックHTTP（`127.0.0.1` または `[::1]`）で接続し、独自のASR接続先やパスを指定していない場合に、ブラウザの日本語PTTと、日本語に設定済みの顔AtomS3Rの物理ボタンによるPTTに適用されます。このモデル変更のために端末のファームウェアを書き換える必要はありません。英語PTTの既定はParakeet v2のままです。ハンズフリーのVAD、リアルタイムASR、通訳モードには影響しません。
+
+既定は従来のNVIDIA日本語モデルです。元に戻すにはプリセットの行を削除するか、`MH_OPERATOR_ASR_MODEL_JA=nvidia/parakeet-tdt_ctc-0.6b-ja` を明示します。`MH_OPERATOR_ASR_MODEL_JA` の明示設定が優先され、空欄ならプリセットを無効にします。
+
+このモデルはDeNAがNVIDIAのベースモデルを追加学習したもので、ライセンスはCC BY 4.0です。本ソフトには同梱していません。準備コマンドは、Hugging Faceへのログインなしで版を固定した公開モデル（約2.49 GB）を取得し、SHA-256を検証します。音声認識は取得済みのモデルをオフラインで使用します。ファイルがない、または検証に失敗した場合は準備コマンドを再実行します。別のモデルに自動で切り替わることはありません。組み込みのローカルASRでは音声認識はPC上で実行され、音声をモデルの配布元に送信しません。文字起こし結果は選択したエージェントに渡り、そのエージェントがクラウドサービスを利用することがあります。外部のASR接続先を指定した場合、音声はその接続先に送信されます。
+
 目的に合わせて起動パスを選んでください。
 開始前に、利用するコーディングエージェントで MCP 設定を行い（[エージェント設定](#ja-agent-setup) を参照）、エージェント向け `AGENTS.md` を設定し、`doc/examples/AGENT_RULES.md` の内容をエージェント指示へ反映してください。すぐ使えるひな形が必要なら、`doc/examples/AGENTS.sample.md` をプロジェクトローカルな `AGENTS.md` のテンプレートとして使ってください。
 
