@@ -261,6 +261,10 @@ The original NVIDIA Japanese model remains the default. Remove the preset to rev
 
 DeNA fine-tuned NVIDIA's base checkpoint. The model is licensed under CC BY 4.0 and is not bundled. The preparation command downloads the pinned public checkpoint (about 2.49 GB) without using a Hugging Face login and checks its SHA-256. Recognition uses the prepared cache offline. If the file is missing or fails verification, run the preparation command again; the preset does not silently switch models. With the built-in local ASR worker, the audio is transcribed on your PC, not sent to the model download host. The resulting text is passed to your selected agent, which may use a cloud service. If you configure a remote ASR endpoint, audio goes to that endpoint instead; do not assume it stays on your PC.
 
+If you are only changing the model on an existing setup, you do not need to repeat the general setup below.
+
+### General startup preparation
+
 Choose one startup path depending on your goal.
 Before starting, configure your coding agent for MCP (see [Agent Setup](#en-agent-setup)), set up the agent-specific `AGENTS.md`, and reflect `doc/examples/AGENT_RULES.md` in the agent instructions. If you want a ready-to-paste starting point, use `doc/examples/AGENTS.sample.md` as the template for your project-local `AGENTS.md`.
 
