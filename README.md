@@ -27,6 +27,7 @@ A face and operator companion app for coding agents.
 ## At a Glance
 
 - **Control your PC coding agent from your phone** — approve, type, or speak commands via mobile browser.
+- **Optional Cardputer Zero handheld** — hold Space to dictate a Japanese prompt to your PC agent, review the draft, and hear spoken replies on the handheld. [Cardputer setup guide](examples/cardputer-voice-mode/README.md)
 - **Separate adaptive interpreter stack** — one mobile hold-to-talk control learns the conversation pair, follows spoken language-change requests, and starts only the selected ASR/translation/TTS providers. See the [Interpreter Stack Guide](doc/guides/interpreter-stack.md#english).
 - **Works with Claude Code, Codex CLI, and Antigravity CLI** — any agent that runs in a terminal.
 - **tmux operator bridge** relays input/output between the browser UI and the agent pane.
