@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Installed by Minimum Headroom Cardputer voice mode.
+set -euo pipefail
+dir="$HOME/.local/lib/minimum-headroom/cardputer-mode"
+case "${1:-operator}" in
+    status) systemctl --user is-active mh-cardputer-mode.service || true; exit ;;
+    doctor) exec python3 "$dir/device.py" doctor ;;
+esac
+agent=${1:-operator}
+[[ $# -le 1 && "$agent" =~ ^(operator|claude|agy)$ ]] || { echo 'Usage: mh [claude|agy|doctor|status]' >&2; exit 2; }
+[[ -t 0 && -t 1 ]] || { echo 'Run mh in the handheld terminal.' >&2; exit 1; }
+pc=$(python3 "$dir/device.py" get pc)
+reply_unit=cardputer-replies.service
+if [[ $agent != operator ]]; then reply_unit="cardputer-replies@$agent.service"; fi
+# The user manager stops both audio services when this foreground login exits.
+systemd-run --user --quiet --collect --unit=mh-cardputer-mode --service-type=exec \
+    --property="Wants=cardputer-ptt.service $reply_unit" \
+    /usr/bin/tail --pid="$$" --sleep-interval=0.2 -f /dev/null
+exec ssh -tt -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=5 \
+    -o ServerAliveInterval=5 -o ServerAliveCountMax=2 "$pc" \
+    'exec bash "$HOME/.local/share/minimum-headroom/cardputer/current/attach.sh"' "$agent"

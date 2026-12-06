@@ -27,6 +27,7 @@
 ## 全体像（要点）
 
 - **スマホから PC のコーディングエージェントを操作** — モバイルブラウザで承認・入力・音声コマンドを送信できます。
+- **Cardputer Zero を音声端末にする（任意）** — PC から一度インストールしたら、本体の CLI で `mh` と打って接続できます。Space 長押しで日本語の下書きを入力し、返信の読み上げを本体で聞けます。[Cardputer 導入ガイド](examples/cardputer-voice-mode/README.md#japanese)
 - **独立した適応型通訳スタック** — モバイル画面の長押し操作から会話の言語ペアを学習し、音声による翻訳先変更にも追従します。4 つの起動プリセットから選んだ ASR／翻訳／TTS プロバイダーだけを起動し、通常のオペレーターとは別画面・別プロセスで動作します。[Interpreter Stack Guide](doc/guides/interpreter-stack.md#japanese) を参照。
 - **Claude Code、Codex CLI、Antigravity CLI に対応** — ターミナルで動くエージェントなら何でも使えます。
 - **tmux オペレーターブリッジ** がブラウザ画面とエージェントペイン間の入出力を中継します。
