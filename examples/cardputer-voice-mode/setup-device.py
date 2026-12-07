@@ -14,7 +14,7 @@ LIB = ".local/lib/minimum-headroom/cardputer-mode"
 UNITS = Path.home() / ".config/systemd/user"
 LAUNCHER = Path.home() / ".local/bin/mh"
 NAMES = ("cardputer-ptt", "cardputer-replies", "cardputer-replies@")
-FILES = ("ptt.py", "speak.sh", "device.py", "device.json")
+FILES = ("camera.py", "ptt.py", "speak.sh", "device.py", "device.json")
 MARK = "# Installed by Minimum Headroom Cardputer voice mode."
 
 

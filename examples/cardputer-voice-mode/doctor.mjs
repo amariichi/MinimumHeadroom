@@ -1,6 +1,8 @@
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { accessSync, constants, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { dirname } from 'node:path';
+import { CAPTURES } from './photo.mjs';
 import { parseEnv } from 'node:util';
 import { hostConfig } from './host-config.mjs';
 
@@ -20,6 +22,14 @@ for (const [command, args] of [
 ]) {
   const result = spawnSync(command, args, { encoding: 'utf8' });
   check(command, result.status === 0 && (command !== 'ffmpeg' || result.stdout.includes('libopus')));
+}
+// Before the first shot, the receiver creates captures under its installed directory.
+try {
+  const directory = statSync(CAPTURES, { throwIfNoEntry: false }) ? CAPTURES : dirname(CAPTURES);
+  accessSync(directory, constants.W_OK | constants.X_OK);
+  check('Writable PC photo directory', statSync(directory).isDirectory());
+} catch {
+  check('Writable PC photo directory', false);
 }
 let token = process.env.MH_FACE_AUTH_TOKEN;
 if (!token) {

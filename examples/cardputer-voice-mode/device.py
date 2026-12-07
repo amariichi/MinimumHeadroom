@@ -8,6 +8,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from camera import camera_status
+
 BASE = Path.home() / ".local/lib/minimum-headroom/cardputer-mode"
 SSH = ["ssh", "-o", "StrictHostKeyChecking=yes", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6"]
 HOST_DIR = '"$HOME/.local/share/minimum-headroom/cardputer/current"'
@@ -86,7 +88,7 @@ def inspect(options):
         raise ValueError(
             "Handheld-to-PC SSH must use the paired handheld's Tailscale IPv4 address."
         )
-    return {**config, "peer": peer, "pcAddress": connection[2]}
+    return {**config, "peer": peer, "pcAddress": connection[2], "camera": camera_status()}
 
 
 def main():
@@ -95,7 +97,7 @@ def main():
         print(cfg[sys.argv[2]])
     elif sys.argv[1:] == ["doctor"]:
         info = inspect(cfg)
-        for key in ("keyboard", "microphone", "speaker", "peer"):
+        for key in ("keyboard", "microphone", "speaker", "peer", "camera"):
             print(f"{key}: {info[key]}", flush=True)
         subprocess.run(
             [*SSH, "-nT", cfg["pc"], "exec node " + HOST_DIR + "/doctor.mjs"], check=True

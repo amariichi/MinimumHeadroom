@@ -20,17 +20,19 @@ from urllib.parse import urlsplit
 HERE = Path(__file__).resolve().parent
 HOST_FILES = (
     "attach.sh",
+    "pane-view.py",
     "space.tmux",
     "launch-agent.sh",
     "GEMINI.md",
     "receiver.mjs",
+    "photo.mjs",
     "replies.mjs",
     "draft.mjs",
     "tmux-draft.mjs",
     "host-config.mjs",
     "doctor.mjs",
 )
-DEVICE_FILES = ("setup-device.py", "device.py", "ptt.py", "speak.sh", "mh")
+DEVICE_FILES = ("setup-device.py", "device.py", "camera.py", "ptt.py", "speak.sh", "mh")
 REMOTE_SETUP = """set -eu
 umask 077
 stage=$(mktemp -d)
@@ -210,6 +212,7 @@ def install(args, ssh, root, config):
         if not had_guide:
             guide.unlink(missing_ok=True)
         raise
+    print("Camera:", device.get("camera", "unavailable"))
     print("Installed. On the handheld, run mh doctor, then mh. Launcher: ~/.local/bin/mh")
 
 

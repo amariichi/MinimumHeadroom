@@ -103,8 +103,11 @@ class Pairing(unittest.TestCase):
                     os.chdir(previous)
 
             stack.enter_context(patch.object(subprocess, "run", side_effect=execute))
+            checkout = pc / "project checkout"
+            (checkout / "scripts").mkdir(parents=True)
+            (checkout / "scripts/run-bound-mcp-server.sh").touch()
             args = SimpleNamespace(
-                mh_root=SRC.parents[1],
+                mh_root=checkout,
                 pc=info["pc"],
                 target="travel:agent.2",
                 microphone=None,
@@ -129,7 +132,12 @@ class Pairing(unittest.TestCase):
             self.assertEqual(
                 set(p.name for p in (root / "current").iterdir()), set(install.HOST_FILES)
             )
-            self.assertEqual(json.loads(config.read_bytes())["target"], "travel:agent.2")
+            saved = json.loads(config.read_bytes())
+            self.assertEqual(saved["target"], args.target)
+            self.assertEqual(saved["mhRoot"], str(checkout))
+            self.assertEqual(saved["faceUrl"], args.face_url)
+            self.assertEqual(saved["asrUrl"], args.asr_url)
+            self.assertEqual(saved["peer"], info["peer"])
             self.assertEqual(json.loads((base / "device.json").read_text()), info)
             old = config.read_bytes()
             fail = True
