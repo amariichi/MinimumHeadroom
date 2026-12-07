@@ -9,11 +9,13 @@ import os
 import select
 import signal
 import subprocess
+import sys
 import time
 from contextlib import closing
 from fractions import Fraction
 
 import av
+from camera import take_photo
 from device import HOST_DIR, SSH, keyboard, settings
 
 RATE = 16000
@@ -142,9 +144,27 @@ def handle_press(
     send(link, "up")
 
 
+def handle_camera(keyboard_path, link):
+    try:
+        photo = take_photo(keyboard_path, link.stdout, lambda: send(link, "camera_ready"))
+    except ConnectionError:
+        raise
+    except (
+        OSError, ValueError, ImportError, RuntimeError, subprocess.SubprocessError, av.error.FFmpegError
+    ) as error:
+        print(f"Cardputer camera: {error}", file=sys.stderr)
+        send(link, "camera_error")
+    else:
+        if photo is None:
+            send(link, "camera_cancel")
+        else:
+            send(link, "photo", mime="image/jpeg", data=base64.b64encode(photo).decode())
+
+
 def main():
     config = settings()
-    with open(keyboard(config["keyboard"]), "rb", buffering=0) as keys:
+    keyboard_path = keyboard(config["keyboard"])
+    with open(keyboard_path, "rb", buffering=0) as keys:
         space_down(keys.fileno())
         args = [
             *SSH,
@@ -161,6 +181,9 @@ def main():
         with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as link:
             try:
                 for line in link.stdout:
+                    if line == b"camera\n":
+                        handle_camera(keyboard_path, link)
+                        continue
                     if line != b"press\n":
                         raise ConnectionError("unexpected command")
                     try:
@@ -177,5 +200,6 @@ def main():
 
 
 if __name__ == "__main__":
-    signal.signal(signal.SIGTERM, lambda *_: exit(0))
+    for stop_signal in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(stop_signal, lambda *_: sys.exit(0))
     main()
