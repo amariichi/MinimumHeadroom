@@ -55,7 +55,7 @@ For OpenSSH, read the destination’s host key fingerprint on the destination it
    ssh -o BatchMode=yes -o StrictHostKeyChecking=yes PC_USER@PC true
    ```
 
-   A successful check returns to the prompt silently. If OpenSSH still requires the PC account’s password, authorize the handheld’s SSH public key on the PC and repeat the check.
+   A successful check returns to the prompt silently. From the handheld, run `ssh PC_USER@PC 'node --version && tmux -V'` to check that the non-interactive SSH session sees the required Node.js version and the PC’s tmux installation. If OpenSSH still requires the PC account’s password, authorize the handheld’s SSH public key on the PC and repeat the check.
 
 ## Install from the PC
 
@@ -100,7 +100,7 @@ At the agent prompt, tap Space for a space, or hold it while speaking and releas
 2. Wait for the live preview on the handheld. Frame the subject, tap **Space** and release to take the photo. Keep the camera steady until the terminal returns. **Esc** cancels, and an idle preview closes after 90 seconds.
 3. The PC saves a JPEG and pastes its absolute path into the original agent prompt. Add a question by typing or dictating, review the draft, then press **Enter**. The selected agent needs access to the file on the PC.
 
-The PC keeps the latest 20 captures in `~/.local/share/minimum-headroom/cardputer/captures/`, with file mode `0600`. If the input switches to another pane or agent during capture, the JPEG is still saved and the new prompt receives no path.
+The handheld streams the JPEG from memory over SSH. The PC keeps the latest 20 captures in `~/.local/share/minimum-headroom/cardputer/captures/`, with file mode `0600`. If the input switches to another pane or agent during capture, the JPEG is still saved and the new prompt receives no path.
 
 If the preview does not appear, run `mh doctor` on the handheld and check the camera entry. Use `rpicam-still --list-cameras` to check sensor detection and `journalctl --user -u cardputer-ptt.service -n 20 --no-pager` to inspect the latest preview session.
 
@@ -139,7 +139,7 @@ PC と Cardputer で、それぞれ `whoami` と `tailscale ip -4` を実行し�
 OpenSSH の初回接続では、相手の端末で確認したホスト鍵の指紋と、接続時に表示される指紋を照合して登録します。Ed25519 の指紋は相手側で `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` と打つと確認できます。
 
 1. **PC で** `ssh HANDHELD_USER@CARDPUTER true` を実行します。ここでは Cardputer のパスワードを入力して構いません。
-2. **Cardputer で** `ssh PC_USER@PC true` を一度実行し、続けて下のコマンドを試します。何も聞かれずにプロンプトに戻れば準備完了です。OpenSSH でパスワードが必要な場合は、本体の SSH 公開鍵を PC に登録してから再確認します。
+2. **Cardputer で** `ssh PC_USER@PC true` を一度実行し、続けて下のコマンドを試します。何も聞かれずにプロンプトに戻れば SSH 接続は成功です。続けて本体から `ssh PC_USER@PC 'node --version && tmux -V'` を実行し、非対話の SSH でも PC の対応版 Node.js と tmux を呼び出せることを確認してください。OpenSSH でパスワードが必要な場合は、本体の SSH 公開鍵を PC に登録してから再確認します。
 
    ```sh
    ssh -o BatchMode=yes -o StrictHostKeyChecking=yes PC_USER@PC true
@@ -170,7 +170,7 @@ Claude Code を使う日は `mh claude`、Antigravity CLI を使う日は `mh ag
 2. 本体の液晶に映像が出たら、被写体に向けて **Space を短く押して離す** と撮影できます。端末の表示に戻るまでカメラを動かさずに待ちます。**Esc** で中止できます。操作がなければ 90 秒でプレビューが閉じます。
 3. PC に JPEG が保存され、元の入力欄に写真の絶対パスが入ります。キー入力か Space 長押しで質問を足し、下書きを確認して **Enter** で送信します。エージェントには PC 上の画像ファイルを読み取る権限が必要です。
 
-保存先は PC の `~/.local/share/minimum-headroom/cardputer/captures/` です。最新の 20 枚をファイル権限 `0600` で保存します。撮影中にペインやエージェントを切り替えた場合も写真は保存され、切り替え先への貼り付けは見送られます。
+本体はメモリ上の JPEG を SSH で転送します。保存先は PC の `~/.local/share/minimum-headroom/cardputer/captures/` です。最新の 20 枚をファイル権限 `0600` で保存します。撮影中にペインやエージェントを切り替えた場合も写真は保存され、切り替え先への貼り付けは見送られます。
 
 プレビューが出ないときは、本体で `mh doctor` の `camera` 欄を確認してください。`rpicam-still --list-cameras` でセンサーの検出結果を、`journalctl --user -u cardputer-ptt.service -n 20 --no-pager` で直近の動作ログを確認できます。
 

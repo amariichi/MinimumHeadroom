@@ -13,7 +13,7 @@ bind-key -T mh-cardputer F2 if-shell -F '#{&&:#{==:#{pane_id},#{@mh_cardputer_vi
 
 # Preserve the Meta shortcut for terminals that encode Alt+c.
 bind-key -T mh-cardputer M-c if-shell -F '#{&&:#{==:#{pane_id},#{@mh_cardputer_view}},#{==:#{pane_in_mode},0}}' {
-    send-keys -K F2
+    run-shell "printf 'camera %s\\n' '#{client_pid} #{@mh_cardputer_pane}' | socat -t 1.8 -T 2 STDIO UNIX-CONNECT:/run/user/$(id -u)/mh-cardputer-ptt.sock >/dev/null"
 } {
     send-keys M-c
 }

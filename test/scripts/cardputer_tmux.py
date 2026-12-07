@@ -1,9 +1,11 @@
+import fcntl
 import json
 import os
 import pty
 import select
 import shlex
 import shutil
+import struct
 import subprocess as sp
 import tempfile
 import termios
@@ -76,10 +78,14 @@ with tempfile.TemporaryDirectory(prefix="mh-cp-test-") as test:
     view = "mh-cardputer-view:operator"
     children = []
 
+    def resize_terminal(fd, rows, cols):
+        # termios.tcsetwinsize was added in Python 3.11.
+        fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+
     def client(args, rows, cols):
         pid, terminal = pty.fork()
         if pid == 0:
-            termios.tcsetwinsize(0, (rows, cols))
+            resize_terminal(0, rows, cols)
             os.execve(str(args[0]), [str(a) for a in args], env)
         children.append((pid, terminal))
         return terminal
@@ -168,14 +174,14 @@ const b=await c.prepareVoiceText('guarded-text',s); await b.paste(); await b.dis
         wait(lambda: "c" in tm("capture-pane", "-p", "-t", "design:voice.0").stdout.splitlines())
         os.write(tty, "にほんご".encode() + b"\r")
         wait(lambda: "にほんご" in tm("capture-pane", "-p", "-t", view).stdout)
-        termios.tcsetwinsize(tty, (12, 32))
+        resize_terminal(tty, 12, 32)
         assert tm("display", "-pt", "design:voice", "#{window_layout} #{pane_id}").stdout == layout
         tm("send-keys", "-t", other, "BACKEND_UPDATE", "Enter")
         tm("send-keys", "-t", "design:voice.0", "LIVE_UPDATE", "Enter")
         wait(lambda: displayed(b"LIVE_UPDATE"))
         assert b"BACKEND_UPDATE" not in handheld
         # Resize the PC window; the private mirror follows the source pane dimensions.
-        termios.tcsetwinsize(pc, (30, 134))
+        resize_terminal(pc, 30, 134)
         size = "#{pane_width}x#{pane_height}"
         wait(lambda: tm("display", "-pt", "design:voice", "#{window_width}").stdout.strip() == "134")
         wait(lambda: tm("display", "-pt", view, size).stdout == tm("display", "-pt", "design:voice.0", size).stdout)

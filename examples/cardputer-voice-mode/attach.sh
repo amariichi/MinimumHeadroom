@@ -40,7 +40,8 @@ if [[ $agent == operator ]]; then
   # Use the operator's scrollback when the handheld enters its own copy mode.
   tmux set-hook -p -t "$view" 'after-copy-mode[532]' \
     "if-shell -F '#{pane_in_mode}' { send-keys -X -t $view cancel ; copy-mode -t $view -s $pane }"
-  tmux set-option -w -t "$view" fill-character ' '
+  # tmux 3.2a has no fill-character option; its default padding also works.
+  tmux set-option -qw -t "$view" fill-character ' '
   exec tmux attach-session -t "$target" \; set-option -t "$target" destroy-unattached on
 fi
 exec tmux attach-session -t "$target"
