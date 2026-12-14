@@ -23,7 +23,7 @@ sequenceDiagram
 
 ## Prepare both machines
 
-- **Linux PC** — Install Node.js 22.x (22.23.5+), 24.x (24.22.3+) or 26.x (26.13.1+), Python 3, `tmux`, `socat`, `flock`, `ffmpeg` with Opus support, and OpenSSH. Start Face with browser audio enabled and the Japanese ASR service. Install the [Minimum Headroom CLI plugin](../../doc/examples/antigravity/README.md) for spoken replies from agy. For `mh`, have the operator running in the target tmux pane. To use `mh claude` or `mh agy`, install and sign in to that CLI on the PC. [Operator stack and ASR guide](../../doc/guides/operator-stack.md#english)
+- **Linux PC** — Install Node.js 22.x (22.23.5+), 24.x (24.22.3+) or 26.x (26.13.1+), Python 3, `tmux`, `socat`, `flock`, `ffmpeg` with Opus support, and OpenSSH. Start Face with browser audio enabled and the Japanese ASR service. Install the [Minimum Headroom CLI plugin](../../doc/examples/antigravity/README.md) for spoken replies from agy. For `mh`, have the operator running in the target tmux pane. To use `mh codex`, `mh claude`, or `mh agy`, install and sign in to that CLI on the PC. [Operator stack and ASR guide](../../doc/guides/operator-stack.md#english)
 - **Cardputer Zero** — Use Raspberry Pi OS with working ES8389 audio and a readable `tca8418c` keyboard input device. Install `python3-av` with Opus support, `ffmpeg`, PulseAudio or PipeWire with PulseAudio compatibility (`parec`, `paplay`), and OpenSSH. On Raspberry Pi OS the audio client utilities are in `pulseaudio-utils`. Run the installer against the handheld account that owns the audio session and the systemd user manager.
 - **Optional camera** — Photos use the Cardputer Zero’s IMX219 and 320×170 RGB565 LCD. Install `rpicam-vid`, `rpicam-still` and `python3-pil` on the handheld. The handheld account needs read/write access to the internal framebuffer.
 - **Both** — Connect both machines to the same tailnet and enable SSH login on both. Use the same Tailscale names or addresses for verifying host keys and for installing.
@@ -74,7 +74,7 @@ examples/cardputer-voice-mode/install.sh HANDHELD_USER@CARDPUTER [--pc PC_USER@P
     [--face-url URL] [--asr-url URL]
 ```
 
-- `--mh-root` selects the Minimum Headroom checkout on the PC. Keep it at a stable path for the MCP server used by `mh claude`. `--target` selects the running operator's tmux pane (default `agent:operator.0`). Use `tmux list-panes -a -F '#{session_name}:#{window_name}.#{pane_index}'` on the PC to list the names.
+- `--mh-root` selects the Minimum Headroom checkout on the PC. Keep it at a stable path for the MCP server used by `mh codex` and `mh claude`. `--target` selects the running operator's tmux pane (default `agent:operator.0`). Use `tmux list-panes -a -F '#{session_name}:#{window_name}.#{pane_index}'` on the PC to list the names.
 - `--keyboard` selects the handheld's keyboard event device. For `--microphone` and `--speaker`, use the source and sink names from `pactl list short sources` and `pactl list short sinks` on the handheld.
 - `--face-url` and `--asr-url` select the Face origin (default `http://127.0.0.1:8765`) and the full ASR endpoint (default `http://127.0.0.1:8091/v1/asr/ja`) as reached from the PC.
 
@@ -86,11 +86,14 @@ Open **CLI on the Cardputer’s own display**. Run `mh doctor` once with the PC 
 
 | Command | What it does |
 | --- | --- |
-| `mh` | Attach to the configured PC operator pane. |
-| `mh claude` | Open a dedicated Claude Code session on the PC. |
-| `mh agy` | Open a dedicated Antigravity CLI session on the PC. |
+| `mh` | Attach to the configured PC operator pane without launching an agent. |
+| `mh codex` | Open or reconnect to a dedicated Codex session on the PC. |
+| `mh claude` | Open or reconnect to a dedicated Claude Code session on the PC. |
+| `mh agy` | Open or reconnect to a dedicated Antigravity CLI session on the PC. |
 | `mh status` | Show whether handheld voice mode is active. |
 | `mh doctor` | Check the installation and diagnose connection or device problems. |
+
+In any mode, voice input requires a supported Codex, Claude Code, or agy prompt in the foreground. If using `mh` with an existing pane, that agent needs its usual Minimum Headroom setup for spoken replies.
 
 At the agent prompt, tap Space for a space, or hold it while speaking and release to transcribe. Your words appear in the PC agent’s prompt. Edit the draft, press Enter to send it, and listen on the handheld when the agent uses `face_say`. Detach using your tmux prefix followed by `d` (default `Ctrl-b`, then `d`) to end handheld audio for this session. Browser and Atom clients keep their usual routing. The handheld plays a copy of browser-directed replies while voice mode is active.
 
@@ -162,7 +165,7 @@ OpenSSH の初回接続では、相手の端末で確認したホスト鍵の指
 
 Space を押したまま日本語で一言話し、離すと入力欄に下書きが入ります。確認して Enter で送信すると、エージェントが `face_say` で読み上げた返事を本体で聞けます。Space の短押しは通常の空白です。終了は `Ctrl-b` に続けて `d` です。Cardputer の音声はここで止まり、PC の会話は続きます。
 
-Claude Code を使う日は `mh claude`、Antigravity CLI を使う日は `mh agy` で、PC 上の各 CLI 専用セッションを開きます。対応する CLI は PC でログインを済ませておきます。agy の読み上げにはプラグインも設定します。[Antigravity の設定](../../doc/examples/antigravity/README.md)
+`mh` は指定した既存ペインに接続するだけで、エージェントは起動しません。Codex は `mh codex`、 `mh claude`、Antigravity CLI を使う日は `mh agy` で、PC 上の各 CLI 専用セッションを新規に開くか、開いていれば再接続します。いずれも対応 CLI の入力欄が前面にあるときだけ長押し音声入力が下書きに入ります。既存ペインへの `mh` 接続で返事を聞くには、そのエージェントに通常の Minimum Headroom 設定が必要です。対応する CLI は PC でログインを済ませておきます。agy の読み上げにはプラグインも設定します。[Antigravity の設定](../../doc/examples/antigravity/README.md)
 
 ### 5. 写真をエージェントに見せる
 

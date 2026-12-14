@@ -7,7 +7,7 @@ case "${1:-operator}" in
     doctor) exec python3 "$dir/device.py" doctor ;;
 esac
 agent=${1:-operator}
-[[ $# -le 1 && "$agent" =~ ^(operator|claude|agy)$ ]] || { echo 'Usage: mh [claude|agy|doctor|status]' >&2; exit 2; }
+[[ $# -le 1 && "$agent" =~ ^(operator|codex|claude|agy)$ ]] || { echo 'Usage: mh [codex|claude|agy|doctor|status]' >&2; exit 2; }
 [[ -t 0 && -t 1 ]] || { echo 'Run mh in the handheld terminal.' >&2; exit 1; }
 pc=$(python3 "$dir/device.py" get pc)
 reply_unit=cardputer-replies.service

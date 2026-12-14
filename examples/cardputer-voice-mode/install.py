@@ -24,6 +24,7 @@ HOST_FILES = (
     "space.tmux",
     "launch-agent.sh",
     "GEMINI.md",
+    "AGENTS.md",
     "receiver.mjs",
     "photo.mjs",
     "replies.mjs",
