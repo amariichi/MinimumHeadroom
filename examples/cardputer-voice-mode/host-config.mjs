@@ -3,6 +3,18 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
+export const cardputerAgents = Object.freeze(['codex', 'claude', 'agy']);
+
+export function routesCardputerReply(mode, message) {
+  if (
+    message.agent_id !== '__operator__' ||
+    (message.audio_endpoint && message.audio_endpoint !== 'browser')
+  ) return false;
+  if (mode === 'operator')
+    return !cardputerAgents.some((agent) => message.session_id === 'cardputer-' + agent);
+  return cardputerAgents.includes(mode) && message.session_id === 'cardputer-' + mode;
+}
+
 export function hostConfig() {
   const file = join(
     process.env.XDG_CONFIG_HOME || join(homedir(), '.config'),
@@ -27,7 +39,7 @@ export function locateClient(peer, pid, pane, epoch) {
   if (
     (epoch !== undefined && clientEpoch !== epoch) ||
     source !== pane || focus !== view || inMode !== '0' ||
-    !/^mh-cardputer-(?:view|claude|agy)$/.test(session)
+    !/^mh-cardputer-(?:view|codex|claude|agy)$/.test(session)
   ) return null;
   const env = readFileSync('/proc/' + pid + '/environ', 'utf8').split('\0');
   if (!env.some((v) => v.startsWith('SSH_CONNECTION=' + peer + ' '))) return null;

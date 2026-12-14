@@ -22,6 +22,22 @@ for (const [fixture, commands] of [
 import { readForegroundVoiceAgent } from '../../examples/cardputer-voice-mode/tmux-draft.mjs';
 import { insertDraft, readDraftTarget } from '../../examples/cardputer-voice-mode/draft.mjs';
 
+import { routesCardputerReply } from '../../examples/cardputer-voice-mode/host-config.mjs';
+
+test('Cardputer spoken replies stay in the selected session', () => {
+  const modes = ['operator', 'codex', 'claude', 'agy'];
+  for (const target of modes) {
+    const speech = {
+      agent_id: '__operator__',
+      audio_endpoint: 'browser',
+      session_id: target === 'operator' ? 'normal-operator-session' : 'cardputer-' + target,
+    };
+    for (const mode of modes) assert.equal(routesCardputerReply(mode, speech), target === mode);
+    assert.equal(routesCardputerReply(target, { ...speech, audio_endpoint: 'atom' }), false);
+    assert.equal(routesCardputerReply(target, { ...speech, agent_id: 'other-agent' }), false);
+  }
+});
+
 for (const [agent, exe, marker] of [
   ['claude', '/installed/claude/versions/2.1.332', '❯'],
   ['agy', '/installed/agy', '>'],

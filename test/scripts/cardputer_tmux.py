@@ -211,7 +211,7 @@ const b=await c.prepareVoiceText('guarded-text',s); await b.paste(); await b.dis
         tm("kill-pane", "-t", "design:voice.0")
         wait(lambda: tm("has-session", "-t", "=mh-cardputer-view:", check=False).returncode != 0)
         assert "BACKEND_UPDATE" in tm("capture-pane", "-pt", other).stdout
-        for agent in ("claude", "agy"):
+        for agent in ("codex", "claude", "agy"):
             session = f"mh-cardputer-{agent}"
             for visit in range(2):
                 dedicated = client([path / "attach.sh", agent], 20, 80)

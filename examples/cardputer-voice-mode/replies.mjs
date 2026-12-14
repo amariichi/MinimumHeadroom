@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { hostConfig } from './host-config.mjs';
+import { cardputerAgents, hostConfig, routesCardputerReply } from './host-config.mjs';
 import { parseEnv } from 'node:util';
 
 if (process.stdout.isTTY) throw new Error('Audio output requires a pipe.');
@@ -14,12 +14,10 @@ const token =
 if (!token) throw new Error('Minimum Headroom の認証設定が見つかりません。');
 
 const origin = hostConfig().faceUrl;
-const agent = '__operator__';
 const mode = process.argv[2] || 'operator';
-if (!['operator', 'claude', 'agy'].includes(mode)) throw new Error('Unknown Cardputer agent');
+if (mode !== 'operator' && !cardputerAgents.includes(mode)) throw new Error('Unknown Cardputer agent');
 if (process.env.SSH_CONNECTION?.split(' ')[0] !== hostConfig().peer)
   throw new Error('Paired handheld SSH login required.');
-const privateSessions = new Set(['cardputer-claude', 'cardputer-agy']);
 let socket;
 const output = process.stdout;
 let current;
@@ -135,9 +133,7 @@ function connect() {
   socket.onmessage = ({ data }) => {
     if (typeof data !== 'string') return;
     const m = JSON.parse(data);
-    if (m.agent_id !== agent || (m.audio_endpoint && m.audio_endpoint !== 'browser')) return;
-    if (mode === 'operator' ? privateSessions.has(m.session_id) : m.session_id !== 'cardputer-' + mode)
-      return;
+    if (!routesCardputerReply(mode, m)) return;
     const key = JSON.stringify([m.session_id, m.generation, m.utterance_id]);
     if (
       m.type === 'tts_state' &&

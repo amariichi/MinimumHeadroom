@@ -54,6 +54,42 @@ class Pairing(unittest.TestCase):
             with self.assertRaises(ValueError):
                 device.keyboard("/dev/null", sysroot, devroot)
 
+    def test_codex_launcher_uses_installed_guide_and_scoped_mcp(self):
+        with tempfile.TemporaryDirectory(prefix="cardputer home ") as temp:
+            home = Path(temp)
+            root = home / ".local/share/minimum-headroom/cardputer"
+            release = root / install.prepare_release(root)
+            (root / "current").symlink_to(release.relative_to(root))
+            config = home / ".config/minimum-headroom/cardputer.json"
+            config.parent.mkdir(parents=True)
+            checkout = home / "example checkout"
+            config.write_text(json.dumps({
+                "mhRoot": str(checkout), "faceUrl": "https://localhost:9443",
+            }))
+            binary = home / ".local/bin/codex"
+            binary.parent.mkdir(parents=True)
+            binary.write_text(
+                '#!/bin/bash\nset -eu\n'
+                'printf "%s\\n" "$PWD" "$MH_FACE_AGENT_ID" "$MH_FACE_SESSION_ID" "$@"\n'
+                'grep -q "cardputer-codex" AGENTS.md\n'
+            )
+            binary.chmod(0o755)
+            env = dict(os.environ, HOME=temp, XDG_CONFIG_HOME=str(home / ".config"))
+            result = subprocess.run(
+                [release / "launch-agent.sh", "codex"],
+                env=env, capture_output=True, text=True, check=True, timeout=10,
+            )
+            lines = result.stdout.splitlines()
+            self.assertEqual(lines[:3], [str(release), "__operator__", "cardputer-codex"])
+            self.assertEqual(lines[3::2], ["-c"] * 3)
+            self.assertEqual(
+                lines[4],
+                "mcp_servers.minimum_headroom.command="
+                + json.dumps(str(checkout / "scripts/run-bound-mcp-server.sh")),
+            )
+            self.assertIn('FACE_WS_URL = "wss://localhost:9443/ws"', lines[8])
+            self.assertIn('MH_FACE_SESSION_ID = "cardputer-codex"', lines[8])
+
     def test_pair_retry_rollback_and_remove(self):
         setup = load_setup()
         with (

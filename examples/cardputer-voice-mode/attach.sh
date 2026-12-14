@@ -6,7 +6,7 @@ if ! infocmp "${TERM:-dumb}" >/dev/null 2>&1; then export TERM=xterm-256color; f
 agent=${1:-operator}
 case "$agent" in
   operator) name=mh-cardputer-view ;;
-  claude|agy) name=mh-cardputer-$agent ;;
+  codex|claude|agy) name=mh-cardputer-$agent ;;
   *) exit 2 ;;
 esac
 target="=$name:"
@@ -15,7 +15,7 @@ pane=$(node "$dir/host-config.mjs" "$agent")
 if tmux has-session -t "$target" 2>/dev/null; then
   [[ $(tmux show-options -qv -t "$target" @mh_cardputer) == 1 ]] || { echo "Session name already in use: $name" >&2; exit 1; }
   view=$(tmux show-options -qv -t "$target" @mh_cardputer_view)
-  # Older dedicated Claude and agy sessions already record their agent pane.
+  # Older dedicated sessions already record their agent pane.
   if [[ -z $view ]]; then view=$(tmux show-options -qv -t "$target" @mh_cardputer_pane); fi
   if [[ $agent == operator && $(tmux show-options -qv -t "$target" @mh_cardputer_pane) != "$pane" ]]; then
     echo 'Detach the previous Cardputer view and reconnect.' >&2; exit 1
