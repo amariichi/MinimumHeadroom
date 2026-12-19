@@ -108,7 +108,7 @@ Run `agy models` to see the names available to the current account. The RMH
 launcher accepts an explicit name and passes it through to the interactive CLI:
 
     examples/rmh-voice-mode/start-rmh.sh --agent agy \
-      --model 'Gemini 4 Hydrogen (Low)'
+      --model 'Gemini Helium (Low)'
 
 The launcher deliberately leaves the model unset by default because the list is
 account-dependent and changes over time. Confirm the example model appears in `agy models`; older CLI versions and other accounts may not support it. Existing sessions are not switched automatically.
